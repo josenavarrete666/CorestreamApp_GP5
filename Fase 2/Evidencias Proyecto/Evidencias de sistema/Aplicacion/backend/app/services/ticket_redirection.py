@@ -18,6 +18,7 @@ from app.models import Application, Ticket, TicketEvent, TicketEventType, Ticket
 from app.routers.websocket import manager
 from app.services.notification_service import flush_pending_notifications, notify_ticket_redirected
 from app.services.timer_service import timer_service
+from app.tenancy import tenant_client
 
 logger = logging.getLogger("corestream.ticket_redirection")
 
@@ -250,6 +251,8 @@ class TicketRedirectionService:
             to_user_id: ID del usuario que recibe el ticket
             justification: Justificación del traspaso
         """
+        client = tenant_client(self.db)
+        client_id = client.id if client else None
         try:
             # Notificación para el nuevo asignado - enviar Ticket completo
             ticket_data = {
@@ -280,7 +283,8 @@ class TicketRedirectionService:
             await manager.publish_ticket_event(
                 event_type="TICKET_ASSIGNED",
                 ticket_data=ticket_data,
-                target_user_id=str(to_user_id)
+                target_user_id=str(to_user_id),
+                client_id=client_id,
             )
             
             # Notificación de estado cambiado si aplica
@@ -293,7 +297,8 @@ class TicketRedirectionService:
                         "to_status": "TODO",
                         "reason": "Redirección automática"
                     },
-                    target_user_id=str(to_user_id)
+                    target_user_id=str(to_user_id),
+                    client_id=client_id,
                 )
                 
         except Exception:

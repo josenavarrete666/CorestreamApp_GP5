@@ -60,6 +60,7 @@ from app.services.translation_service import (
     extract_text_from_file,
     translate_long_text,
 )
+from app.tenancy import ClientContext, tenant_client
 
 router = APIRouter(tags=["Documentos"])
 
@@ -139,12 +140,19 @@ def _object_key(document: Document) -> str:
     ruta de disco antigua (anteriores a la migración de archivos) no tienen
     archivo disponible.
     """
-    if not KEY_RE.match(document.file_path or ""):
+    key = document.file_path or ""
+    # Una clave con prefijo solo es válida si coincide con la empresa de su fila.
+    owner = getattr(document, "client_id", None)
+    if not KEY_RE.match(key) or (key.startswith("clients/") and not key.startswith(f"clients/{owner}/")):
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail="Archivo no disponible: el documento no fue migrado al almacenamiento",
         )
-    return document.file_path
+    return key
+
+
+def _capability(client: ClientContext | None) -> dict | None:
+    return {"cid": str(client.id), "ver": client.auth_version} if client else None
 
 
 async def _get_document(db: AsyncSession, doc_id: UUID) -> Document:
@@ -255,13 +263,15 @@ async def request_upload_url(
     if not _CONTENT_TYPE_RE.match(content_type):
         content_type = "application/octet-stream"
 
-    key = f"pending/{uuid4()}"
-    signed = await get_storage().upload_url(key, content_type, MAX_FILE_SIZE)
+    client = tenant_client(db)
+    key = f"clients/{client.id}/pending/{uuid4()}" if client else f"pending/{uuid4()}"
+    signed = await get_storage().upload_url(key, content_type, MAX_FILE_SIZE, _capability(client))
 
     settings = get_settings()
     token = jwt.encode(
         {
             "type": UPLOAD_TOKEN_TYPE,
+            **({"cid": str(client.id)} if client else {}),
             "uid": str(current_user.id),
             "key": key,
             "fn": name,
@@ -301,10 +311,13 @@ async def confirm_upload(
         claims = jwt.decode(req.upload_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:
         claims = {}
+    client = tenant_client(db)
+    pending_prefix = f"clients/{client.id}/pending/" if client else "pending/"
     if (
         claims.get("type") != UPLOAD_TOKEN_TYPE
         or claims.get("uid") != str(current_user.id)
-        or not str(claims.get("key", "")).startswith("pending/")
+        or claims.get("cid") != (str(client.id) if client else None)
+        or not str(claims.get("key", "")).startswith(pending_prefix)
         or not KEY_RE.match(str(claims.get("key", "")))
     ):
         raise HTTPException(
@@ -329,10 +342,16 @@ async def confirm_upload(
 
     epic_id = UUID(claims["epic"]) if claims.get("epic") else None
     ticket_id = UUID(claims["ticket"]) if claims.get("ticket") else None
+    if client is not None:
+        # La referencia se revalida en la empresa antes de mover bytes.
+        missing_epic = epic_id and not (await db.execute(select(Epic.id).where(Epic.id == epic_id))).first()
+        missing_ticket = ticket_id and not (await db.execute(select(Ticket.id).where(Ticket.id == ticket_id))).first()
+        if missing_epic or missing_ticket:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurso no encontrado")
     _, stem, ext = _clean_filename(claims["fn"])
     filename = await _dedupe_filename(db, stem, ext, epic_id, ticket_id)
 
-    final_key = "documents/" + pending_key.split("/", 1)[1]
+    final_key = pending_key.replace("pending/", "documents/", 1)
     await storage.move(pending_key, final_key)
 
     document = Document(
@@ -375,7 +394,8 @@ async def request_download_url(
 ) -> DownloadUrlResponse:
     document = await _get_document(db, doc_id)
     key = _object_key(document)
-    url = await get_storage().download_url(key, document.filename, document.mime_type)
+    url = await get_storage().download_url(key, document.filename, document.mime_type,
+                                           _capability(tenant_client(db)))
     return DownloadUrlResponse(url=url, filename=document.filename, expires_in=300)
 
 
@@ -555,11 +575,15 @@ async def delete_document(
             detail="Solo quien subió el documento, ADMIN o TEAM_LEADER pueden eliminarlo",
         )
 
+    try:
+        object_key: str | None = _object_key(document)
+    except HTTPException:
+        object_key = None  # Fila antigua o clave ajena: nunca borrar ese objeto.
     await db.delete(document)
     await db.commit()
 
     # After the commit: if deleting the object fails, the row is already
     # gone and only an orphan object remains (harmless), never the reverse.
-    if KEY_RE.match(document.file_path or ""):
+    if object_key:
         with suppress(Exception):
-            await get_storage().delete(document.file_path)
+            await get_storage().delete(object_key)

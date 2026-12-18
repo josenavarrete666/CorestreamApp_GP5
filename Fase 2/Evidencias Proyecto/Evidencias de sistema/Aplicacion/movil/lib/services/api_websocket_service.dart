@@ -4,13 +4,15 @@ import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../data/api_client.dart';
+import '../data/api_error.dart';
 import '../models/api_models.dart';
 
 enum WsStatus { connecting, connected, reconnecting, idle, failed, stopped }
 
 class ApiWebSocketService {
   ApiWebSocketService(this.client, this.userId, {required this.onChange, required this.onNotification,
-      WebSocketChannel Function(Uri)? connect}) : connect = connect ?? WebSocketChannel.connect;
+      this.onPlanChanged, WebSocketChannel Function(Uri)? connect}) : connect = connect ?? WebSocketChannel.connect;
+  final void Function()? onPlanChanged;
   final ApiClient client;
   final String userId;
   final void Function() onChange;
@@ -64,12 +66,27 @@ class ApiWebSocketService {
               }
               onChange();
             case 'update':
+              final update = message['data'];
+              if (update is Map && update['type'] == 'PLAN_CHANGED') onPlanChanged?.call();
               onChange();
           }
         }
         if (channel.closeCode == 4000 && _running && epoch == _epoch) {
           _running = false;
           _set(WsStatus.idle);
+          return;
+        }
+        if (const {4401, 4403}.contains(channel.closeCode) && _running && epoch == _epoch) {
+          // Contexto no vigente: no reconectar; la reconsulta HTTP decide el estado de sesión.
+          _running = false;
+          _set(WsStatus.failed);
+          onChange();
+          return;
+        }
+      } on ApiError catch (error) {
+        if (error.code == 'CLIENT_SUSPENDED') {
+          _running = false;
+          _set(WsStatus.failed);
           return;
         }
       } catch (_) {

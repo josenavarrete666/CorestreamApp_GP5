@@ -10,6 +10,8 @@ x-backend: &backend
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-corestream}:${POSTGRES_PASSWORD:?Ejecutar scripts/init-env.ps1}@postgres:5432/${POSTGRES_DB:-corestream}
     REDIS_URL: redis://redis:6379/0
     SECRET_KEY: ${SECRET_KEY:?Ejecutar scripts/init-env.ps1}
+    MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+    GOOGLE_SSO_PROJECT_ID: ${GOOGLE_SSO_PROJECT_ID:-}
     ENVIRONMENT: development
     DEBUG: "true"
     LOG_LEVEL: info
@@ -19,8 +21,33 @@ x-backend: &backend
     TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-corestream}:${POSTGRES_PASSWORD:?Ejecutar scripts/init-env.ps1}@postgres:5432/corestream_test
     TEST_REDIS_URL: redis://redis:6379/15
     FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
+    AUDIT_SPOOL_DIR: ${AUDIT_SPOOL_DIR:-}
+    AUDIT_SIGNING_KEY_FILE: ${AUDIT_SIGNING_KEY_FILE:-}
+    AUDIT_REQUIRED: ${AUDIT_REQUIRED:-false}
+    AUDIT_SEARCH_URL: ${AUDIT_SEARCH_URL:-}
+    AUDIT_EXPORT_PASSWORD_FILE: ${AUDIT_EXPORT_PASSWORD_FILE:-}
+    # Correo de invitaciones. Vacío = no se envía y el ADMIN copia el enlace.
+    # Desarrollo con el perfil mail: ver .env.example.
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+    SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+    MAIL_FROM: ${MAIL_FROM:-}
+    MAIL_FROM_NAME: ${MAIL_FROM_NAME:-CoreStream}
+    PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
 
 services:
+  # Perfil opcional de desarrollo: buzón que recibe los correos sin enviarlos fuera.
+  # Bandeja en http://localhost:8025. SMTP interno en mailpit:1025, sin TLS ni login.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: [mail]
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+
   postgres:
     image: postgres:15
     environment:
@@ -62,12 +89,17 @@ services:
 
   backend:
     <<: *backend
-    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--reload"]
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--reload", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8001}:8080"
     volumes:
       - ./backend:/app
       - storage-data:/app/storage
+      - audit-spool:/app/audit
+      # TRV-08: solo la credencial de lectura para exportar, fuera del bind mount de backend/.
+      - ./.local/audit-export:/run/audit-export:ro
+    # TRV-08: la API solo alcanza el motor para exportar, con credencial de lectura.
+    networks: [default, audit]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -81,7 +113,172 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # Perfil opcional TRV-07. Preparar archivos privados con scripts/init-audit.mjs.
+  # Solo el recolector posee credencial de ingesta; la API solo escribe el spool.
+  audit-search:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
+    profiles: [audit]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      ELASTIC_PASSWORD_FILE: /run/secrets/audit_elastic_password
+    # En NTFS los secrets bind-mounted aparecen 0777 en WSL. La imagen exige
+    # modo POSIX privado: copiar dentro del contenedor con su usuario sin root.
+    entrypoint: [/bin/bash, -c]
+    command:
+      - >-
+        umask 077;
+        cat /run/secrets/audit_elastic_password > /tmp/corestream-elastic-password;
+        export ELASTIC_PASSWORD_FILE=/tmp/corestream-elastic-password;
+        exec /usr/local/bin/docker-entrypoint.sh eswrapper
+    secrets: [audit_elastic_password]
+    ports:
+      - "127.0.0.1:9201:9200"
+    volumes:
+      - audit-search-data:/usr/share/elasticsearch/data
+    networks: [audit, audit-access]
+    mem_limit: 2g
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS -u "elastic:$$(cat /run/secrets/audit_elastic_password)" http://localhost:9200/_cluster/health >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  audit-init:
+    image: corestream-docker-backend:dev
+    profiles: [audit]
+    command: [python, -m, scripts.audit_admin, provision]
+    secrets: [audit_elastic_password, audit_ingest_password, audit_reader_password, audit_kibana_password,
+              audit_retention_password, audit_export_password]
+    networks: [audit]
+    depends_on:
+      audit-search:
+        condition: service_healthy
+    restart: "no"
+
+  audit-collector:
+    image: corestream-docker-backend:dev
+    profiles: [audit]
+    command: [python, -m, scripts.audit_collector]
+    secrets: [audit_ingest_password]
+    volumes:
+      # Escritura solo para retirar streams ya entregados (TRV-08); nunca trunca.
+      - audit-spool:/app/audit
+      - audit-collector-state:/app/audit-state
+      - ./backend/.local/audit/public:/run/audit-public:ro
+    networks: [audit]
+    depends_on:
+      audit-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, 'import json,time; s=json.load(open("/app/audit-state/health.json")); assert s["status"]=="ok" and time.time()-s["checked_at"]<30']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  # TRV-08: retención por plan. Servicio puntual; programarlo (p. ej. diario) con
+  #   docker compose --profile audit run --rm audit-retention
+  audit-retention:
+    <<: *backend
+    profiles: [audit]
+    command: [python, -m, scripts.audit_retention]
+    environment:
+      <<: *backend-env
+      AUDIT_SEARCH_URL: http://audit-search:9200
+      AUDIT_RETENTION_PASSWORD_FILE: /run/secrets/audit_retention_password
+    secrets: [audit_retention_password]
+    volumes:
+      - ./backend:/app:ro
+      - audit-spool:/app/audit
+    networks: [default, audit]
+    depends_on:
+      audit-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  audit-console:
+    image: docker.io/elastic/kibana:9.5.6
+    profiles: [audit]
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://audit-search:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      SERVER_HOST: 0.0.0.0
+      TELEMETRY_ENABLED: "false"
+      NODE_OPTIONS: --max-old-space-size=768
+    entrypoint: [/bin/sh, -c]
+    command:
+      - >-
+        export ELASTICSEARCH_PASSWORD="$$(cat /run/secrets/audit_kibana_password)";
+        export XPACK_SECURITY_ENCRYPTIONKEY="$$(cat /run/secrets/audit_console_key)";
+        export XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY="$$XPACK_SECURITY_ENCRYPTIONKEY";
+        export XPACK_REPORTING_ENCRYPTIONKEY="$$XPACK_SECURITY_ENCRYPTIONKEY";
+        exec /usr/local/bin/kibana-docker
+    secrets: [audit_kibana_password, audit_console_key]
+    ports:
+      - "127.0.0.1:5601:5601"
+    networks: [audit, audit-access]
+    mem_limit: 1500m
+    depends_on:
+      audit-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://localhost:5601/api/status >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 40s
+    restart: unless-stopped
+
+  audit-view:
+    image: corestream-docker-backend:dev
+    profiles: [audit]
+    command: [python, -m, scripts.audit_admin, view]
+    secrets: [audit_elastic_password]
+    networks: [audit]
+    depends_on:
+      audit-console:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
   postgres-data:
   redis-data:
   storage-data:
+  audit-spool:
+  audit-search-data:
+  audit-collector-state:
+
+networks:
+  audit:
+    internal: true
+  # Docker no publica puertos en una red exclusivamente internal. Solo los
+  # frontales de consulta se unen a esta red, con bindings limitados a loopback.
+  audit-access:
+
+secrets:
+  audit_elastic_password:
+    file: ./.local/audit/elastic-password
+  audit_ingest_password:
+    file: ./.local/audit/ingest-password
+  audit_reader_password:
+    file: ./.local/audit/reader-password
+  audit_kibana_password:
+    file: ./.local/audit/kibana-password
+  audit_console_key:
+    file: ./.local/audit/console-key
+  audit_retention_password:
+    file: ./.local/audit/retention-password
+  # La API lee esta credencial de solo lectura desde su montaje; audit-init la registra.
+  audit_export_password:
+    file: ./.local/audit-export/export-password

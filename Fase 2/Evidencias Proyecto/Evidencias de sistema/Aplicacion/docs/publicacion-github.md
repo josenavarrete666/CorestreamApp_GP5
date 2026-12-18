@@ -29,6 +29,7 @@ excluidos. Los informes y referencias anteriores están consolidados en
 
 - `.env` y variantes con valores reales. Las plantillas `.env.example` son públicas.
 - `backend/.local/`: credenciales y manifiestos con UUID del entorno preparado.
+- `.local/`: contraseñas del motor de auditoría, separadas de la API.
 - `.pub-cache/`, `.cache/` (huellas del launcher), `.dart_tool/`, cachés Python,
   entornos virtuales y `node_modules/`.
 - `build/`, cobertura, logs, capturas y `.verification/`.
@@ -42,7 +43,7 @@ línea de fuentes/scripts y conserva Word/imágenes como binarios.
 `backend/.dockerignore` excluye además `.local/`: el contexto Docker se filtra
 independientemente de Git y no debe copiar los manifiestos privados a la imagen.
 
-PostgreSQL, Redis y documentos persistentes se conservan en **volúmenes Docker
+PostgreSQL, Redis, documentos y estado de auditoría se conservan en **volúmenes Docker
 locales**. No se suben con el código. Una clonación prepara su configuración,
 aplica las migraciones y crea sus propias cuentas/datos; no distribuye los
 usuarios y contraseñas de la instalación donde se generó la evidencia.
@@ -65,7 +66,7 @@ Node; no sustituye las suites de aplicación ni inspecciona el historial Git.
 Herramientas y automatizaciones Edge:
 [scripts/verification/README.md](../scripts/verification/README.md).
 Para ejecutar una instalación nueva: [README](../README.md) y
-[guía](../GUIA_EJECUCION.md).
+[guía](../guides/GUIA_EJECUCION.md).
 
 ## Publicación por el propietario
 
@@ -95,5 +96,5 @@ Si ya inicializaste Git o configuraste el remoto, revisar `git status` y
 archivos ya versionados: la selección del primer commit se revisa antes de enviarla.
 
 La preparación de la carpeta no crea repositorio remoto ni publica archivos.
-El estado vigente se sigue en [TODO_SETUP](../TODO_SETUP.md): 8B.1–8B.8
-completadas, [ARR-FLUTTER comprobada](arranque-flutter.md); etapa 9 permanece en pausa.
+El estado vigente se sigue en [TODO_SETUP](../guides/TODO_SETUP.md): 8B.1–8B.8
+completadas, [ARR-FLUTTER comprobada](../guides/arranque-flutter.md); etapa 9 permanece en pausa.

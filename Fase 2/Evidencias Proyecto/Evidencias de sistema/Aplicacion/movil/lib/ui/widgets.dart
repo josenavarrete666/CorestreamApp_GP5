@@ -357,17 +357,40 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+class ListSearchField extends StatelessWidget {
+  const ListSearchField({super.key, required this.label, required this.onChanged});
+
+  final String label;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(labelText: label, prefixIcon: const Icon(Icons.search)),
+      onChanged: (value) => onChanged(value.trim().toLowerCase()),
+    ),
+  );
+}
+
 /// Envuelve un AsyncValue con carga/errores coherentes.
 class AsyncView<T> extends ConsumerWidget {
-  const AsyncView({super.key, required this.value, required this.builder});
+  const AsyncView({super.key, required this.value, required this.builder, this.keepData = false});
 
   final AsyncValue<T> value;
   final Widget Function(T data) builder;
+  final bool keepData;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(stringsProvider);
-    return value.when(
+    final failure = value.error;
+    final stale = keepData && value.hasValue && !value.isLoading && failure is ApiError &&
+        (failure.kind == ApiErrorKind.network || failure.kind == ApiErrorKind.server);
+    final body = value.when(
+      skipLoadingOnReload: keepData,
+      skipError: stale,
       data: builder,
       loading: () => Center(
           child: Padding(padding: const EdgeInsets.all(40), child: CircularProgressIndicator(semanticsLabel: s('loading')))),
@@ -376,6 +399,23 @@ class AsyncView<T> extends ConsumerWidget {
         if (ref.watch(apiModeProvider))
           TextButton(onPressed: () => refreshApiData(ref), child: Text(s('retry'))),
       ]))),
+    );
+    if (!keepData) return body;
+    return Column(
+      children: [
+        if (stale)
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(children: [
+                Expanded(child: Text(s('stale_data'), style: TextStyle(color: cs(context).mut))),
+                TextButton(onPressed: () => refreshApiData(ref), child: Text(s('retry'))),
+              ]),
+            ),
+          ),
+        Expanded(child: body),
+      ],
     );
   }
 }
@@ -609,6 +649,80 @@ Future<T?> showCsSheet<T>(BuildContext context, Widget child) {
       ))),
     ),
   );
+}
+
+Future<bool?> showPermanentDeleteDialog(
+  BuildContext context, {
+  required String title,
+  required String detail,
+  required Future<void> Function() remove,
+}) => showDialog<bool>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => _PermanentDeleteDialog(title: title, detail: detail, remove: remove),
+);
+
+class _PermanentDeleteDialog extends ConsumerStatefulWidget {
+  const _PermanentDeleteDialog({required this.title, required this.detail, required this.remove});
+
+  final String title, detail;
+  final Future<void> Function() remove;
+
+  @override
+  ConsumerState<_PermanentDeleteDialog> createState() => _PermanentDeleteDialogState();
+}
+
+class _PermanentDeleteDialogState extends ConsumerState<_PermanentDeleteDialog> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _confirm() async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.remove();
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiError catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(stringsProvider);
+    final colors = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(widget.title),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.detail),
+            if (_error case final error?) ...[
+              const SizedBox(height: 8),
+              Semantics(liveRegion: true, child: Text(error, style: TextStyle(color: colors.error))),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: Text(s('cancel')),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _confirm,
+            style: FilledButton.styleFrom(backgroundColor: colors.error, foregroundColor: colors.onError),
+            child: Text(s(_busy ? 'loading' : 'delete_action')),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class CsMutationButton extends StatefulWidget {

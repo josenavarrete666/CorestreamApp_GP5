@@ -11,19 +11,32 @@ import logging
 import secrets
 import string
 import traceback
+from datetime import datetime, timezone
 from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit import emit
 from app.database import get_db
 from app.middleware.auth import TokenPayload, get_current_user, require_role
-from app.models import Role, Ticket, TicketEvent, TicketStatus, User, UserRole
+from app.models import (
+    Invitation,
+    Role,
+    Ticket,
+    TicketEvent,
+    TicketStatus,
+    User,
+    UserDevice,
+    UserRole,
+)
 from app.schemas import AdminPasswordResetResponse, UserCreate, UserResponse, UserUpdate
 from app.services.auth_service import AuthService
+from app.tenancy import tenant_client
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +67,9 @@ async def create_user(
     - Verifica que el email no exista previamente.
     - Hashea la contraseña antes de persistir.
     """
+    email = user_data.email.strip().lower()
     existing_user = await db.execute(
-        select(User).where(User.email == user_data.email)
+        select(User).where(User.email == email)
     )
     if existing_user.scalar_one_or_none():
         raise HTTPException(
@@ -74,7 +88,7 @@ async def create_user(
         )
 
     new_user = User(
-        email=user_data.email,
+        email=email,
         full_name=user_data.full_name,
         specialty=user_data.specialty,
         # AuthService.hash_password (no middleware.auth.hash_password): el
@@ -293,7 +307,8 @@ async def delete_user(
     user_id: str,
     hard_delete: bool = Query(False, description="⚠️ PELIGRO: Si es True, elimina físicamente al usuario y todo su historial. Si es False, solo lo desactiva."),
     current_user: User = Depends(require_role([UserRole.ADMIN])),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    release_email: bool = Query(False, description="Da de baja la cuenta y libera el correo conservando su historial."),
 ) -> None:
     """
     Elimina un usuario del sistema.
@@ -306,6 +321,16 @@ async def delete_user(
     Raises:
         HTTPException: Si el usuario no existe (404) o es el último admin (400)
     """
+    if release_email:
+        if hard_delete:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Selecciona una sola modalidad de baja")
+        try:
+            target_id = UUID(user_id)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Identificador inválido") from exc
+        await _remove_account(target_id, current_user, db)
+        return
+
     # Cargar usuario y su rol
     result = await db.execute(
         select(User)
@@ -360,6 +385,50 @@ async def delete_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Error al procesar la eliminación: {error_msg}"
         )
+
+
+async def _remove_account(user_id: UUID, admin: User, db: AsyncSession) -> None:
+    if user_id == admin.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No puedes eliminar tu propia cuenta")
+
+    # Bloquear ambas filas en el mismo orden si dos administradores se dan de baja a la vez.
+    accounts = await db.scalars(
+        select(User).options(selectinload(User.role))
+        .where(User.id.in_([admin.id, user_id]))
+        .order_by(User.id).with_for_update().execution_options(populate_existing=True)
+    )
+    by_id = {account.id: account for account in accounts}
+    actor = by_id.get(admin.id)
+    if actor is None or not actor.is_active or actor.role.name != UserRole.ADMIN.value:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Se requiere un administrador activo")
+    target = by_id.get(user_id)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+
+    # La dirección reservada sigue pasando la validación de los perfiles históricos.
+    archived_email = f"removed-{target.id.hex}@accounts.corestream.example.com"
+    if not target.is_active and target.email == archived_email:
+        return
+
+    now = datetime.now(timezone.utc)
+    await db.execute(update(Invitation).where(
+        Invitation.email == target.email, Invitation.used_at.is_(None),
+    ).values(used_at=now).execution_options(synchronize_session=False))
+    await db.execute(update(UserDevice).where(
+        UserDevice.user_id == target.id, UserDevice.is_active,
+    ).values(is_active=False, deactivated_at=now).execution_options(synchronize_session=False))
+
+    target.email = archived_email
+    target.is_active = False
+    target.hashed_password = AuthService.hash_password(secrets.token_urlsafe(32))
+    target.must_change_password = False
+    if tenant_client(db) is not None:
+        target.google_subject = None
+        target.mfa_secret = None
+        target.mfa_last_counter = None
+        target.mfa_recovery_hash = None
+    await db.commit()
+    emit("user.remove_account", "success", resource_type="users", resource_id=user_id)
 
 
 @router.post(

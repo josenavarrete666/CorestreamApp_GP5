@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.password_policy import password_problem
+
 
 class UserBase(BaseModel):
     """
@@ -233,6 +235,7 @@ class InvitationResponse(BaseModel):
     token: str
     expires_at: datetime
     email_sent: bool
+    invite_url: str
 
 
 class InvitationInfo(BaseModel):
@@ -242,6 +245,8 @@ class InvitationInfo(BaseModel):
     expires_at: datetime
     is_expired: bool
     is_used: bool
+    company_name: str | None = None
+    google_sso_enabled: bool = False
 
 
 class InvitationListItem(BaseModel):
@@ -266,6 +271,7 @@ class InvitationResendResponse(BaseModel):
     token: str
     expires_at: datetime
     email_sent: bool
+    invite_url: str
 
 
 class PasswordResetRequest(BaseModel):
@@ -278,19 +284,22 @@ class PasswordResetConfirm(BaseModel):
 
     @field_validator("new_password")
     @classmethod
-    def validate_password_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("La contraseña debe tener mínimo 8 caracteres")
+    def validate_password_strength(cls, v: str) -> str:
+        problem = password_problem(v)
+        if problem:
+            raise ValueError(problem)
         return v
 
 
 class InvitationAccept(BaseModel):
     full_name: str = Field(..., max_length=255)
     password: str = Field(..., max_length=128)
+    google_id_token: str | None = Field(default=None, min_length=1, max_length=8192, repr=False)
 
     @field_validator("password")
     @classmethod
-    def validate_password_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("La contraseña debe tener mínimo 8 caracteres")
+    def validate_password_strength(cls, v: str) -> str:
+        problem = password_problem(v)
+        if problem:
+            raise ValueError(problem)
         return v

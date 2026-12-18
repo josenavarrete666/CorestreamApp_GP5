@@ -1,7 +1,7 @@
 # ARR-FLUTTER — Arranque local simplificado
 
 **Estado: completado el 13-10-2026**, después de la
-[aceptación de 8-Bis](estado-actual.md). Etapa 9 permanece en pausa por
+[aceptación de 8-Bis](../docs/estado-actual.md). Etapa 9 permanece en pausa por
 indicación del usuario.
 
 ## Comando diario
@@ -26,7 +26,7 @@ Mantener ambas terminales abiertas. **Ctrl+C en la terminal de Flutter detiene
 solo su servidor web**. Cerrar la pestaña no detiene el servidor.
 
 Una clonación nueva necesita preparar cuentas/datos propios según la
-[guía de ejecución](../GUIA_EJECUCION.md); no se distribuyen credenciales locales.
+[guía de ejecución](GUIA_EJECUCION.md); no se distribuyen credenciales locales.
 
 ## Preparación y actualización
 
@@ -107,4 +107,4 @@ se cuentan como resultados aprobados.
 El servidor histórico de pruebas se identificó por PID/comando antes de detenerlo.
 Edge CDP 9244 quedó cerrado y el puerto 7358 libre después del último Ctrl+C.
 La salud del backend se comprobó después del cierre. El resumen general y los
-comandos de control documental están en [estado actual](estado-actual.md).
+comandos de control documental están en [estado actual](../docs/estado-actual.md).

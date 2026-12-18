@@ -1,0 +1,3 @@
+void clearLinkFragment() {}
+
+void openAppSignIn() {}

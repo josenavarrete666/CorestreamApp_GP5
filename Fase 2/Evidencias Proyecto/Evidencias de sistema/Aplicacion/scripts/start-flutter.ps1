@@ -10,6 +10,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $mobile = Join-Path $root 'movil'
 $stateFile = Join-Path $root '.cache\flutter-web.json'
+$firebaseConfig = Join-Path $root '.local\firebase-web.json'
+$firebaseArguments = @()
+$firebaseHash = ''
+if (Test-Path -LiteralPath $firebaseConfig -PathType Leaf) {
+    $firebaseArguments += "--dart-define-from-file=$firebaseConfig"
+    $firebaseHash = (Get-FileHash -LiteralPath $firebaseConfig -Algorithm SHA256).Hash
+    'Flutter Web usará la configuración local de Firebase.'
+} else {
+    'Flutter Web se abrirá sin acceso con Google. Para configurarlo, usa scripts/configure-demo-online.ps1.'
+}
 $web = Join-Path $mobile 'build\web'
 $origin = [uri]$ApiUrl
 if (-not $origin.IsAbsoluteUri -or $origin.Scheme -notin @('http', 'https') -or
@@ -78,15 +88,21 @@ try {
             $inputs += @(Get-ChildItem -LiteralPath $directory -File -Recurse | ForEach-Object { $_.FullName })
         }
     }
-    $buildHash = Get-Fingerprint $inputs "$sdk|$ApiUrl"
+    $buildHash = Get-Fingerprint $inputs "$sdk|$ApiUrl|$firebaseHash"
     $needsBuild = $Rebuild -or $needsPackages -or $null -eq $state -or $state.build -ne $buildHash -or
         -not (Test-Path -LiteralPath (Join-Path $web 'index.html')) -or
-        -not (Test-Path -LiteralPath (Join-Path $web 'main.dart.js'))
+        -not (Test-Path -LiteralPath (Join-Path $web 'main.dart.js')) -or
+        -not (Test-Path -LiteralPath (Join-Path $web 'flutter_bootstrap.js'))
     if ($needsBuild) {
         if (Test-Path -LiteralPath $stateFile) { Remove-Item -LiteralPath $stateFile }
         "Building Flutter Web for $ApiUrl..."
-        & $flutter build web --no-pub "--dart-define=CS_API_URL=$ApiUrl"
+        & $flutter build web --no-pub @firebaseArguments "--dart-define=CS_API_URL=$ApiUrl"
         if ($LASTEXITCODE -ne 0) { throw 'Flutter build failed; the web server was not started.' }
+        foreach ($entrypoint in 'index.html', 'main.dart.js', 'flutter_bootstrap.js') {
+            if (-not (Test-Path -LiteralPath (Join-Path $web $entrypoint) -PathType Leaf)) {
+                throw "Flutter did not generate $entrypoint; the web build is incomplete."
+            }
+        }
     } else { 'Flutter Web is up to date; reusing the verified build.' }
     [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $stateFile))
     $json = @{ dependencies = $dependencyHash; build = $buildHash; apiUrl = $ApiUrl } | ConvertTo-Json

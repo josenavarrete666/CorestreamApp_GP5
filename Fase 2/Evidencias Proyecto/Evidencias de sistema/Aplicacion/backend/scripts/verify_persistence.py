@@ -15,6 +15,7 @@ from sqlalchemy.engine import make_url
 from app.config import get_settings
 from app.database import dispose_engine, get_session_maker
 from app.models import Application
+from app.scripts.tool_target import require_legacy_database
 
 DESCRIPTION = "Local persistence verification (stage 5)."
 
@@ -40,6 +41,7 @@ async def run(action: str, marker_id: UUID) -> None:
         or storage != Path("/app/storage")
     ):
         raise RuntimeError("Expected the local Docker development environment.")
+    await require_legacy_database("verify_persistence")
 
     name = f"Verification stage 5 - {marker_id}"
     key = f"corestream:verification:stage5:{marker_id}"

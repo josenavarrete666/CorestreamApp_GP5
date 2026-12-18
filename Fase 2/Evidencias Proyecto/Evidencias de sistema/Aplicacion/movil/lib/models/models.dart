@@ -129,6 +129,7 @@ class User {
     required this.id,
     required this.fullName,
     required this.role,
+    this.email,
     this.specialty,
     this.avatarColor = const Color(0xFF4C8DFF),
     this.isActive = true,
@@ -137,6 +138,7 @@ class User {
   final String id;
   final String fullName;
   final UserRole role;
+  final String? email;
   final String? specialty;
   final Color avatarColor;
   final bool isActive;
@@ -161,11 +163,12 @@ class Project {
 }
 
 class Epic {
-  const Epic({required this.id, required this.projectId, required this.name, this.orderIndex = 0});
+  const Epic({required this.id, required this.projectId, required this.name, this.description = '', this.orderIndex = 0});
 
   final String id;
   final String projectId;
   final String name;
+  final String description;
   final int orderIndex;
 }
 

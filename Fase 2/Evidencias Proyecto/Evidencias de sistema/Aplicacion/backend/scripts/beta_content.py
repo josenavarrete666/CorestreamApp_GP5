@@ -20,7 +20,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.engine import make_url
 
 from app.config import get_settings
-from app.database import dispose_engine, get_session_maker
+from app.database import dispose_engine
 from app.models import (
     Application,
     Base,
@@ -33,7 +33,16 @@ from app.models import (
     User,
 )
 from app.models.incident import Incident
+from app.scripts.tool_target import (
+    ToolTargetError,
+    add_client_argument,
+    client_tool_lock,
+    email_taken_globally,
+    resolve_target,
+    tool_session,
+)
 from app.services.auth_service import AuthService
+from app.tenancy import ClientContext, tenant_client
 
 LOCAL_DIRECTORY = Path(__file__).resolve().parents[1] / ".local"
 SEED_FILE = Path(__file__).with_name("beta_content_seed.json")
@@ -53,6 +62,10 @@ def guard() -> None:
     settings = get_settings()
     url = make_url(settings.DATABASE_URL)
     redis = urlparse(settings.REDIS_URL)
+    if settings.ENVIRONMENT == "test" and os.environ.get("TRV01_SCHEMA_TESTS") == "1":
+        if url.database != "corestream_test" or url.host != "127.0.0.1":
+            raise ContentError("Ephemeral rehearsal requires its own corestream_test database")
+        return
     if settings.ENVIRONMENT != "development" or url.host != "postgres" or url.database != "corestream":
         raise ContentError("Expected Docker development database corestream")
     if redis.hostname != "redis" or redis.path != "/0":
@@ -170,6 +183,8 @@ async def assert_no_collisions(db, data: dict, seed: dict) -> None:
         occupant = (await db.execute(select(User).where(User.email == row["email"]))).scalar_one_or_none()
         if occupant is not None and str(occupant.id) != data["admin_id"]:
             raise ContentError("Email collision; no existing account adopted")
+        if occupant is None and tenant_client(db) is not None and await email_taken_globally(row["email"]):
+            raise ContentError("Email collision; no existing account adopted")
 
 
 async def prepare_manifest(db, dataset_id: UUID, seed: dict, admin_file: Path,
@@ -192,7 +207,9 @@ async def prepare_manifest(db, dataset_id: UUID, seed: dict, admin_file: Path,
                 or any(other_credentials[key] != admin_credentials[key] for key in ("email", "password"))):
             raise ContentError("Related ADMIN manifests are inconsistent")
     now = datetime.now(timezone.utc).isoformat()
+    client = tenant_client(db)
     data: dict[str, Any] = {"purpose": "beta-content", "schema_version": 1, "dataset_id": str(dataset_id),
+            **({"client_id": str(client.id)} if client else {}),
             "seed_sha256": digest(seed), "source_snapshot": seed, "state": "prepared",
             "reference_at": now, "admin_id": str(admin.id),
             "ids": identifiers(dataset_id, admin.id, seed),
@@ -331,23 +348,43 @@ def sync_admin_sources(data: dict) -> None:
 
 async def cleanup(db, data: dict) -> None:
     owned = owned_ids(data)
+    # Consultas ORM: una sesión empresarial limita el conteo y el borrado a su empresa
+    # y rechaza Core; entre empresas ya no existen referencias por las FK compuestas.
+    mapped = {mapper.local_table: mapper for mapper in Base.registry.mappers}
     for table in Base.metadata.sorted_tables:
-        references = [column.in_(owned[fk.column.table.name]) for column in table.columns
+        model = mapped[table].class_
+        references = [getattr(model, mapped[table].get_property_by_column(column).key).in_(owned[fk.column.table.name])
+                      for column in table.columns if column.name != "client_id"
                       for fk in column.foreign_keys if fk.column.table.name in owned]
         if references:
-            statement = select(func.count()).select_from(table).where(or_(*references))
+            statement = select(func.count()).select_from(model).where(or_(*references))
             if table.name in owned:
-                statement = statement.where(table.c.id.not_in(owned[table.name]))
+                statement = statement.where(model.id.not_in(owned[table.name]))
             if (await db.execute(statement)).scalar_one():
                 raise ContentError(f"Untracked references in {table.name}; cleanup aborted")
     for table in reversed(Base.metadata.sorted_tables):
         if table.name in owned:
-            await db.execute(delete(table).where(table.c.id.in_(owned[table.name])))
+            model = mapped[table].class_
+            await db.execute(delete(model).where(model.id.in_(owned[table.name])).execution_options(
+                synchronize_session=False))
+
+
+def check_manifest_client(data: dict, client: ClientContext | None, adopt: bool) -> bool:
+    """Un manifiesto pertenece a una empresa; adoptar uno previo exige indicación expresa."""
+    expected = str(client.id) if client else None
+    if data.get("client_id") == expected:
+        return False
+    if client is not None and "client_id" not in data and adopt:
+        data["client_id"] = expected
+        return True
+    raise ContentError("Manifest belongs to another destination; nothing changed")
 
 
 async def run(action: str, dataset_id: UUID, path: Path, admin_file: Path | None = None,
-              related_files: list[Path] | None = None) -> dict:
+              related_files: list[Path] | None = None, client_code: str | None = None,
+              adopt_manifest: bool = False) -> dict:
     guard()
+    client = await resolve_target(client_code)
     if action not in {"setup", "check", "cleanup"}:
         raise ContentError("Unknown content action")
     path = local_path(path)
@@ -363,11 +400,14 @@ async def run(action: str, dataset_id: UUID, path: Path, admin_file: Path | None
         data = await asyncio.to_thread(read_json, path) if exists else None
         if data is not None:
             validate_manifest(data, dataset_id, seed)
+            if check_manifest_client(data, client, adopt_manifest):
+                await asyncio.to_thread(save_atomic, path, data)
         elif action != "setup" or admin_file is None:
             raise ContentError("Initial setup requires an existing ADMIN manifest")
-        async with get_session_maker()() as db:
+        async with client_tool_lock(client), tool_session(client, "beta_content") as db:
             async with db.begin():
-                await db.execute(text("SELECT pg_advisory_xact_lock(843003)"))
+                if client is None:
+                    await db.execute(text("SELECT pg_advisory_xact_lock(843003)"))
                 if data is None:
                     assert admin_file is not None
                     data = await prepare_manifest(db, dataset_id, seed, admin_file, related)
@@ -417,13 +457,16 @@ async def main() -> int:
     parser.add_argument("--local-file", required=True, type=Path)
     parser.add_argument("--admin-file", type=Path)
     parser.add_argument("--related-admin-file", action="append", type=Path, default=[])
+    parser.add_argument("--adopt-legacy-manifest", action="store_true",
+                        help="Asociar a --client-code un manifiesto anterior a la migración")
+    add_client_argument(parser)
     args = parser.parse_args()
     try:
-        result = await run(args.action, args.dataset_id, args.local_file,
-                           args.admin_file, args.related_admin_file)
+        result = await run(args.action, args.dataset_id, args.local_file, args.admin_file,
+                           args.related_admin_file, args.client_code, args.adopt_legacy_manifest)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
-    except ContentError as exc:
+    except (ContentError, ToolTargetError) as exc:
         print(f"Content operation stopped: {exc}")
         return 1
     except Exception as exc:

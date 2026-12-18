@@ -28,6 +28,7 @@ from app.middleware.auth import verify_token
 
 # Importar modelos desde el paquete de modelos
 from app.models import Role, User, UserRole
+from app.password_policy import password_problem
 from app.schemas import TokenPayload
 
 # Configuración del contexto de encriptación de contraseñas
@@ -118,17 +119,8 @@ class AuthService:
     @staticmethod
     def _validate_password(password: str) -> tuple:
         """Valida que la contraseña cumpla con requisitos de seguridad mínimos."""
-        if len(password) < 8:
-            return False, "La contraseña debe tener al menos 8 caracteres"
-        if not any(c.isupper() for c in password):
-            return False, "La contraseña debe contener al menos una mayúscula"
-        if not any(c.islower() for c in password):
-            return False, "La contraseña debe contener al menos una minúscula"
-        if not any(c.isdigit() for c in password):
-            return False, "La contraseña debe contener al menos un dígito"
-        if not any(c in "!@#$%^&*()" for c in password):
-            return False, "La contraseña debe contener al menos un carácter especial"
-        return True, ""
+        problem = password_problem(password)
+        return (False, problem) if problem else (True, "")
 
     @staticmethod
     async def authenticate_user(

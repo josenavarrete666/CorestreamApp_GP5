@@ -15,6 +15,8 @@ Dos implementaciones con la misma interfaz:
 Claves de objeto (siempre generadas por el servidor, nunca por el cliente):
   pending/<uuid>    subido pero aún no confirmado (el bucket los borra a las 24 h)
   documents/<uuid>  confirmado, referenciado por documents.file_path
+  clients/<empresa>/{pending,documents}/<uuid>  objetos multiempresa TRV-01
+Los legados sin prefijo no se renombran: solo se resuelven desde una fila autorizada.
 """
 
 from __future__ import annotations
@@ -34,7 +36,8 @@ from jose import JWTError, jwt
 
 from app.config import get_settings
 
-KEY_RE = re.compile(r"^(pending|documents)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+KEY_RE = re.compile(rf"^(clients/{_UUID}/)?(pending|documents)/{_UUID}$")
 
 UPLOAD_URL_TTL = timedelta(minutes=15)
 DOWNLOAD_URL_TTL = timedelta(minutes=5)
@@ -62,8 +65,10 @@ def _check_key(key: str) -> None:
 
 
 class Storage(Protocol):
-    async def upload_url(self, key: str, content_type: str, max_bytes: int) -> SignedUpload: ...
-    async def download_url(self, key: str, filename: str, content_type: str) -> str: ...
+    async def upload_url(self, key: str, content_type: str, max_bytes: int,
+                         capability: Optional[dict] = None) -> SignedUpload: ...
+    async def download_url(self, key: str, filename: str, content_type: str,
+                           capability: Optional[dict] = None) -> str: ...
     async def size(self, key: str) -> Optional[int]: ...
     async def move(self, src: str, dst: str) -> None: ...
     async def delete(self, key: str) -> None: ...
@@ -107,7 +112,8 @@ class GCSStorage:
             version="v4", **kwargs, **self._signing_kwargs()
         )
 
-    async def upload_url(self, key: str, content_type: str, max_bytes: int) -> SignedUpload:
+    async def upload_url(self, key: str, content_type: str, max_bytes: int,
+                         capability: Optional[dict] = None) -> SignedUpload:
         headers = {CONTENT_LENGTH_RANGE_HEADER: f"0,{max_bytes}"}
         # A copy: the library adds "Host" to the dict it receives, and the
         # browser must not be told to send that one.
@@ -117,7 +123,8 @@ class GCSStorage:
         )
         return SignedUpload(url=url, headers={"Content-Type": content_type, **headers})
 
-    async def download_url(self, key: str, filename: str, content_type: str) -> str:
+    async def download_url(self, key: str, filename: str, content_type: str,
+                           capability: Optional[dict] = None) -> str:
         return await asyncio.to_thread(
             self._sign, key, method="GET", expiration=DOWNLOAD_URL_TTL,
             response_disposition=content_disposition(filename), response_type=content_type,
@@ -186,17 +193,21 @@ class LocalStorage:
             return None
         return claims
 
-    async def upload_url(self, key: str, content_type: str, max_bytes: int) -> SignedUpload:
+    async def upload_url(self, key: str, content_type: str, max_bytes: int,
+                         capability: Optional[dict] = None) -> SignedUpload:
         _check_key(key)
         token = self._token(
-            {"type": "storage-put", "key": key, "ct": content_type, "max": max_bytes}, UPLOAD_URL_TTL
+            {"type": "storage-put", "key": key, "ct": content_type, "max": max_bytes, **(capability or {})},
+            UPLOAD_URL_TTL,
         )
         return SignedUpload(url=LOCAL_TOKEN_PREFIX + token, headers={"Content-Type": content_type})
 
-    async def download_url(self, key: str, filename: str, content_type: str) -> str:
+    async def download_url(self, key: str, filename: str, content_type: str,
+                           capability: Optional[dict] = None) -> str:
         _check_key(key)
         token = self._token(
-            {"type": "storage-get", "key": key, "fn": filename, "ct": content_type}, DOWNLOAD_URL_TTL
+            {"type": "storage-get", "key": key, "fn": filename, "ct": content_type, **(capability or {})},
+            DOWNLOAD_URL_TTL,
         )
         return LOCAL_TOKEN_PREFIX + token
 

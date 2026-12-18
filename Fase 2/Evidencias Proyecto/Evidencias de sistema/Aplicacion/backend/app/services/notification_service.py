@@ -22,8 +22,9 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Notification, NotificationType
-from app.redis_client import publish_message, user_notifications_channel
+from app.redis_client import publish_message, tenant_user_channel, user_notifications_channel
 from app.services.push_service import schedule_push
+from app.tenancy import tenant_client
 
 logger = logging.getLogger(__name__)
 
@@ -94,16 +95,17 @@ def _notification_payload(notification: Notification) -> dict:
     }
 
 
-async def publish_notification(notification: Notification) -> bool:
+async def publish_notification(notification: Notification, client_id: UUID | None = None) -> bool:
     """
     Publica la notificación ya persistida en el canal Redis del usuario,
     al que está suscrito su WebSocket.
 
     Debe llamarse DESPUÉS del commit del caller para que el ID sea válido.
     Fallos silenciosos: la notificación ya está en la BD aunque no llegue
-    en tiempo real.
+    en tiempo real. Con client_id usa el canal empresarial; nunca el global.
     """
-    channel = user_notifications_channel(str(notification.user_id))
+    channel = (tenant_user_channel(client_id, notification.user_id) if client_id
+               else user_notifications_channel(str(notification.user_id)))
     try:
         subscribers = await asyncio.wait_for(
             publish_message(channel, _notification_payload(notification)),
@@ -244,6 +246,24 @@ async def flush_pending_notifications(db: AsyncSession) -> None:
         await flush_pending_notifications(db)
     """
     pending = db.info.pop("_pending_notifications", [])
+    client = tenant_client(db)
+    if client is not None:
+        if not pending:
+            return
+        from app.services.tenant_runtime import client_is_current
+
+        try:
+            current = await client_is_current(client)
+        except Exception as exc:
+            # Fallar cerrado: el aviso ya está en BD y el cliente reconsulta por HTTP.
+            logger.error("Estado empresarial no disponible al entregar avisos: %s", type(exc).__name__)
+            return
+        if not current:
+            return
+        for notif in pending:
+            await publish_notification(notif, client.id)
+        schedule_push([notif.id for notif in pending], client)
+        return
     for notif in pending:
         await publish_notification(notif)
     schedule_push([notif.id for notif in pending])

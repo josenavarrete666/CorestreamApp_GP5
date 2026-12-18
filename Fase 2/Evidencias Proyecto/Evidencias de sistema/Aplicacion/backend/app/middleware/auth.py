@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit import set_actor
 from app.config import get_settings
 from app.database import get_db
 from app.models import User
@@ -190,7 +191,9 @@ async def get_access_token_payload(
     Separada de get_current_user para que /auth/logout pueda revocar el jti
     del token actual sin necesitar cargar el User completo.
     """
-    return await verify_token(credentials.credentials, expected_type="access")
+    payload = await verify_token(credentials.credentials, expected_type="access")
+    set_actor(payload.sub, payload.role, "verified_token")
+    return payload
 
 
 async def get_current_user(
@@ -221,13 +224,14 @@ async def get_current_user(
     )
     user = result.unique().scalar_one_or_none()
 
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario no encontrado",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    set_actor(user.id, user.role.name if user.role else None, "resolved_user")
     return user
 
 

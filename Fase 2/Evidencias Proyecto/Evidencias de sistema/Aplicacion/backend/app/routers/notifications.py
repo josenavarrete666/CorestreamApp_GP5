@@ -255,7 +255,7 @@ async def delete_read_notifications(
         sa_delete(Notification).where(
             and_(
                 Notification.user_id == current_user.id,
-                Notification.is_read,
+                Notification.is_read.is_(True),
             )
         )
     )

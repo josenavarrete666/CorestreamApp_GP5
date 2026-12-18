@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # Clave secreta para firmar y verificar tokens JWT
     # En producción debe ser sobreescrita desde el archivo .env
     SECRET_KEY: str = "insecure-default-key-change-in-prod"
+    MFA_ENCRYPTION_KEY: str = ""
+    GOOGLE_SSO_PROJECT_ID: str = ""
     
     # Algoritmo criptográfico utilizado para firmar tokens JWT
     # HS256 (HMAC SHA-256) es el estándar recomendado
@@ -116,9 +118,22 @@ class Settings(BaseSettings):
     # Nivel de log para la aplicación
     LOG_LEVEL: str = "info"
 
+    # TRV-07: vacío = JSON/stdout sin garantía durable. El perfil audit prepara
+    # spool dedicado y firma. Nunca reutilizar SECRET_KEY de los JWT.
+    AUDIT_SPOOL_DIR: str = ""
+    AUDIT_SIGNING_KEY_FILE: str = ""
+    AUDIT_REQUIRED: bool = False
+    # TRV-08: exportación de auditoría por la API (credencial de solo lectura, sin borrar).
+    AUDIT_SEARCH_URL: str = ""
+    AUDIT_EXPORT_PASSWORD_FILE: str = ""
+
     # WebSocket idle backstop (seconds without user activity reported by the
     # client). The frontend already closes after 15 min; see routers/websocket.py.
     WS_IDLE_TIMEOUT_SECONDS: int = Field(default=1200, ge=60)
+
+    # TRV-01: periodo máximo sin revalidar empresa/cuenta en un WS abierto. El
+    # contrato exige cerrar en <=30 s tras una suspensión, también sin aviso Redis.
+    WS_CONTEXT_REVALIDATE_SECONDS: float = Field(default=15.0, gt=0, le=20)
 
     # GCP project id. When set, logs carry logging.googleapis.com/trace so
     # Cloud Logging groups every log line of a request. Empty = no trace link.
@@ -143,8 +158,14 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     # True -> SSL implícito (puerto 465). False -> STARTTLS (puerto 587).
     SMTP_USE_SSL: bool = False
+    # False solo para un buzón de desarrollo sin TLS (Mailpit). El login se hace
+    # únicamente si SMTP_USER está definido.
+    SMTP_STARTTLS: bool = True
     MAIL_FROM: str = ""
     MAIL_FROM_NAME: str = "CoreStream"
+    # Origen público de la app web para los enlaces de los correos. Vacío = primer
+    # elemento de ALLOWED_ORIGINS.
+    PUBLIC_APP_URL: str = ""
 
     # Raíz del almacenamiento local de documentos (solo STORAGE_BACKEND=local,
     # desarrollo y tests).

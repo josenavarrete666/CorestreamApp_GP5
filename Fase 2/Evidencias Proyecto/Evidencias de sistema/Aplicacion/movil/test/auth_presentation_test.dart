@@ -122,14 +122,14 @@ void main() {
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 
-  testWidgets('429 respeta Retry-After, muestra espera y bloquea Enter/reintento', (tester) async {
+  testWidgets('429 respeta Retry-After y bloquea Ingresar y Enter durante la espera', (tester) async {
     final adapter = await mount(tester, handler: (_) => response({'detail': 'Demasiados intentos'}, 429, {'retry-after': ['2']}));
     await credentials(tester);
     await tester.tap(find.byKey(const Key('login_submit')));
     await tester.pumpAndSettle();
     expect(find.text('Puedes volver a intentarlo en 2 s.'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(const Key('login_submit'))).onPressed, isNull);
-    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Reintentar')).onPressed, isNull);
+    expect(find.widgetWithText(TextButton, 'Reintentar'), findsNothing);
     field(tester, 'login_password').onSubmitted!('Password123!');
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Puedes volver a intentarlo en 1 s.'), findsOneWidget);
@@ -138,6 +138,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login_cooldown')), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('login_submit'))).onPressed, isNotNull);
+  });
+
+  testWidgets('contraseña incorrecta permite corregirla y pulsar Ingresar de nuevo', (tester) async {
+    final adapter = await mount(tester, handler: (request) {
+      if (request.path.endsWith('/login')) {
+        if ((request.data as Map)['password'] != 'Password123!') {
+          return response({'detail': 'Credenciales inválidas'}, 401);
+        }
+        return response(token());
+      }
+      return response(request.path.endsWith('/me') ? profile() : request.path.endsWith('/unread-count')
+          ? {'unread_count': 0, 'user_id': userId} : []);
+    });
+
+    await credentials(tester);
+    await tester.enterText(find.byKey(const Key('login_password')), 'Incorrecta123!');
+    await tester.tap(find.byKey(const Key('login_submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Credenciales inválidas'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Reintentar'), findsNothing);
+    expect(field(tester, 'login_email').controller.text, 'developer@example.com');
+    await tester.enterText(find.byKey(const Key('login_password')), 'Password123!');
+    await tester.tap(find.byKey(const Key('login_submit')));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(adapter.requests.where((r) => r.path.endsWith('/login')).length, 2);
   });
 
   testWidgets('error de red mantiene formulario y permite recuperar el ingreso', (tester) async {

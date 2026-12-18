@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/session_state.dart';
 import '../providers.dart';
+import '../services/google_identity.dart';
 import 'auth_layout.dart';
+import 'forgot_password_sheet.dart';
+import 'totp_setup.dart';
 
 class CredentialsScreen extends ConsumerStatefulWidget {
   const CredentialsScreen({super.key});
@@ -20,6 +23,8 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _code = TextEditingController();
+  String? _totpAccount;
   bool _obscure = true;
   int _retrySeconds = 0;
   bool get _cooldown => _retrySeconds > 0;
@@ -30,6 +35,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(GoogleIdentity.warmUp());
     if (ref.read(authControllerProvider).revocationConfirmed) _flashRevoked();
   }
 
@@ -43,10 +49,24 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
 
   Future<void> _submit() async {
     if (_cooldown || ref.read(authControllerProvider).busy || !_form.currentState!.validate()) return;
+    _totpAccount = _email.text.trim();
     await ref.read(authControllerProvider.notifier).login(_email.text, _password.text);
     if (!mounted) return;
     final state = ref.read(authControllerProvider);
-    if (state.phase == SessionPhase.authenticated || state.phase == SessionPhase.passwordRequired) _password.clear();
+    if (state.phase != SessionPhase.signedOut) _password.clear();
+    _startCooldown();
+  }
+
+  Future<void> _submitCode() async {
+    if (_cooldown || ref.read(authControllerProvider).busy || !_form.currentState!.validate()) return;
+    await ref.read(authControllerProvider.notifier).verifyMfa(_code.text);
+    if (!mounted) return;
+    _code.clear();
+    _startCooldown();
+  }
+
+  void _startCooldown() {
+    final state = ref.read(authControllerProvider);
     if (state.error?.status == 429) {
       _timer?.cancel();
       final delay = state.error?.retryAfter ?? const Duration(seconds: 30);
@@ -61,7 +81,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
   }
 
   @override
-  void dispose() { _timer?.cancel(); _revokedTimer?.cancel(); _email.dispose(); _password.dispose(); super.dispose(); }
+  void dispose() { _timer?.cancel(); _revokedTimer?.cancel(); _email.dispose(); _password.dispose(); _code.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -73,8 +93,10 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       }
     });
     final pending = state.phase == SessionPhase.logoutPending;
+    final challenge = state.mfa;
+    final auth = ref.read(authControllerProvider.notifier);
     return AuthLayout(
-      subtitle: s('api_login_sub'),
+      subtitle: s(challenge == null ? 'api_login_sub' : 'mfa_subtitle'),
       footer: s('api_capabilities'),
       child: AutofillGroup(child: Form(
         key: _form,
@@ -83,6 +105,33 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
             AuthNotice(s('logout_pending'), key: const Key('logout_pending')),
             const SizedBox(height: 12),
             FilledButton(onPressed: state.busy ? null : () => ref.read(authControllerProvider.notifier).resolvePendingLogout(), child: Text(s('finish_logout'))),
+          ] else if (challenge != null) ...[
+            if (challenge.setupKey case final key?) ...[
+              TotpSetup(secret: key, account: _totpAccount, recoveryCode: challenge.recoveryCode),
+              const SizedBox(height: 16),
+            ],
+            TextFormField(
+              key: const Key('mfa_code'),
+              controller: _code,
+              enabled: !state.busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              keyboardType: challenge.setupKey == null ? TextInputType.text : TextInputType.number,
+              onFieldSubmitted: (_) => _submitCode(),
+              decoration: InputDecoration(labelText: s(challenge.setupKey == null ? 'mfa_code_or_recovery' : 'mfa_code')),
+              validator: (value) => (value?.trim().length ?? 0) < 6 ? s('required') : null,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const Key('mfa_submit'),
+              onPressed: state.busy || _cooldown ? null : _submitCode,
+              child: Text(s('mfa_verify')),
+            ),
+            TextButton(onPressed: state.busy ? null : () {
+              _code.clear();
+              auth.cancelMfa();
+            }, child: Text(s('mfa_cancel'))),
           ] else ...[
             TextFormField(key: const Key('login_email'), controller: _email,
               enabled: !state.busy, keyboardType: TextInputType.emailAddress,
@@ -103,6 +152,24 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
             FilledButton(key: const Key('login_submit'), onPressed: state.busy || _cooldown ? null : _submit,
                child: state.busy ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(
                  strokeWidth: 2, color: Theme.of(context).colorScheme.onPrimary, semanticsLabel: s('signing_in'))) : Text(s('sign_in'))),
+            if (GoogleIdentity.configured) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: state.busy || _cooldown ? null : () async {
+                  _totpAccount = null;
+                  _password.clear();
+                  await auth.loginWithGoogle(GoogleIdentity.getToken);
+                  if (mounted) _startCooldown();
+                },
+                child: Text(s('google_sign_in')),
+              ),
+            ],
+            TextButton(key: const Key('forgot_open'), onPressed: state.busy ? null : () => showForgotPasswordSheet(context),
+              child: Text(s('forgot_password'))),
+          ],
+          if (state.biometricError case final error?) ...[
+            const SizedBox(height: 12),
+            AuthNotice(s(error), error: true),
           ],
           if (state.error != null) ...[
             const SizedBox(height: 16),
@@ -110,7 +177,6 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
             if (_cooldown) Padding(padding: const EdgeInsets.only(top: 12),
               child: Text(s('login_retry_after').replaceAll('{seconds}', '$_retrySeconds'),
                 key: const Key('login_cooldown'), textAlign: TextAlign.center)),
-            if (!pending) TextButton(onPressed: state.busy || _cooldown ? null : () => ref.read(authControllerProvider.notifier).restore(), child: Text(s('retry'))),
           ],
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 300),

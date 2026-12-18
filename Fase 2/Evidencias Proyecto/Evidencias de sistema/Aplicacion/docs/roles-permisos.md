@@ -74,15 +74,18 @@ Solo proyecta metadata opcional specialty/avatar_color, no preferencias completa
 | Consultar usuario por ID (GET /api/users/{id}) | Sí | Sí | Sí |
 | Crear usuario directamente/cambiar rol/resetear clave ajena | Sí | No | No |
 | Editar/borrar usuario ajeno | Sí | No | No |
-| Crear invitación | Cualquier rol | Solo DEVELOPER | No |
-| Listar invitaciones pendientes | Todas | Solo propias | No |
-| Reenviar invitación | Cualquiera | Solo propias DEVELOPER | No |
+| Dar de baja una cuenta ajena y liberar su correo desde Equipo | Sí, dentro de su empresa | No | No |
+| Crear invitación | Cualquier rol | No | No |
+| Listar invitaciones pendientes | Todas las de su empresa | No | No |
+| Reenviar invitación | Cualquiera de su empresa | No | No |
+| Cancelar invitación pendiente | Cualquiera de su empresa | No | No |
 
-Consulta y aceptación del token de invitación son públicas. El primer ADMIN se
-crea explícitamente con `app.scripts.create_admin`; no hay alta pública de usuarios
-ni cuentas/contraseñas predeterminadas al clonar. El reenvío reemplaza el token y
-renueva su expiración. Las rutas backend existentes no implican que todos esos
-formularios ya estén integrados en Flutter.
+Solo el ADMIN invita: cada empresa crece con invitaciones por correo que envía su propio
+ADMIN (pestaña Equipo → «Invitar usuario»). Consulta y aceptación del token de invitación
+son públicas. El primer ADMIN de cada empresa se crea desde el panel de plataforma o con
+`app.scripts.create_admin`; no hay alta pública de usuarios ni cuentas/contraseñas
+predeterminadas al clonar. El reenvío reemplaza el token y renueva su expiración. La
+aceptación exige la misma complejidad de contraseña que el cambio de contraseña.
 
 ## Notificaciones, documentos y reuniones
 
@@ -113,7 +116,54 @@ Asignar (`assigned_to_id`) y cambiar estado son PATCH separados. Solo existen
 REPORTED/INVESTIGATING/MITIGATED/RESOLVED y P1/P2/P3, sin autoasignación developer.
 SUPPORT es otro dominio; no se transforma en incidente ni en DEVELOPMENT.
 
+## Consulta de auditoría — TRV-07
+
+Los tres roles de aplicación se conservan. El motor local usa identidades
+separadas: `audit_reader` puede leer el índice y Kibana; `audit_ingest` solo
+`create_doc`, sin lectura, sobrescritura, borrado ni administración. ADMIN de
+CoreStream no hereda privilegios del motor. Las contraseñas de consulta/ingesta
+se guardan en `.local/audit/`, fuera del bind mount de la API; los servicios de
+aprovisionamiento usan una credencial administrativa independiente.
+Procedimiento y pruebas negativas: [guía TRV-07](auditoria-trv07.md).
+
+TRV-08 añade dos identidades del motor: `audit_retention` (`read` y `delete`, la única
+que elimina, solo por consulta) y `audit_export` (`read`, usada por la API). En la
+aplicación, solo el ADMIN de una empresa Profesional exporta la auditoría de su propia
+empresa. Ver [retención TRV-08](../guides/retencion-trv08.md).
+
+## Planes de la empresa — TRV-02
+
+En multiempresa, el [plan](planes-trv02.md) se comprueba antes que el rol: una función
+no incluida responde 402 para todos los roles. El ADMIN ve su plan, pero solo la
+identidad de plataforma lo cambia.
+
 ## Verificación y límites de seguridad
+
+El [contrato objetivo TRV-01](multiempresa-trv01.md) mantiene estos tres roles
+dentro de una empresa y define una identidad de plataforma separada, con gestión
+administrativa de empresas/alta inicial del ADMIN. No concede acceso al contenido
+ni al motor de auditoría. [TRV-01.3](contexto-multiempresa-trv01.md) verifica auth
+separada y sesiones limitadas en un candidato: los tres roles empresariales no
+entran al perfil plataforma y el token plataforma no entra al perfil empresarial.
+El rol efectivo se obtiene de BD, no del claim. [TRV-01.4](dominios-http-multiempresa-trv01.md)
+reutiliza el RBAC de los trece dominios HTTP mediante la misma sesión limitada:
+166 casos HTTP A/B, incluidos cambios de rol, trabajo propio, pregunta/resolución,
+referencias ajenas y denegación de acceso empresarial a plataforma. Las sesiones de
+invitación pública no son usuarios autenticados ni disponen de esos privilegios.
+La instalación habitual sigue legacy hasta aplicar la
+[guía de despliegue](../guides/despliegue-multiempresa-trv01.md). La identidad de plataforma solo
+gestiona empresas y el alta inicial: no lee contenido, no suplanta y no recibe acceso a
+Kibana; ADMIN y los demás roles empresariales no acceden a la API de plataforma.
+
+NEW-08 aplica a las cuentas empresariales de cualquier plan. Solo el ADMIN puede
+exigir 2FA o habilitar Google para su empresa. ADMIN, TEAM_LEADER y DEVELOPER
+pueden vincular su propia cuenta Google y conservan los permisos de CoreStream al
+ingresar. [Guía de uso de NEW-08](../guides/usar-new08.md).
+
+NEW-10 está disponible para los tres roles en Flutter Android contra la API.
+Después de un ingreso válido, cada usuario puede aceptar guardar su sesión
+y verificar la biometría en el diálogo de Android. El servidor vuelve a
+resolver el perfil y los permisos al reabrirla.
 
 Pruebas backend: `backend/tests/integration/test_rbac.py` y `test_tickets.py`.
 La aceptación real verificó denegaciones para ADMIN trabajando, developer
@@ -122,6 +172,7 @@ la procedencia de esas ejecuciones están en [estado actual](estado-actual.md).
 
 El login/refresh rechaza usuarios inactivos, pero la dependencia común y el
 WebSocket no acreditan una política global de desactivación/revocación de todas
-las sesiones. Multiempresa, planes, auditoría y sesiones por dispositivo son
-requisitos pendientes de Equipo 1. Las consultas autenticadas actuales no
-prueban aislamiento por empresa.
+las sesiones. Multiempresa está autorizada con contrato/inventario; planes y
+sesiones por dispositivo siguen pendientes. Auditoría tiene el perfil local
+TRV-07 descrito arriba. Las consultas autenticadas actuales no prueban aislamiento
+por empresa.

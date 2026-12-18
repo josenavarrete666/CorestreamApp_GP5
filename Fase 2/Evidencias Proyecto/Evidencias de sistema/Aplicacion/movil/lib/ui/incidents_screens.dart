@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../models/api_domain_models.dart';
 import '../providers.dart';
 import 'ticket_sheets.dart';
+import 'floating_nav_bar.dart';
 import 'widgets.dart';
 
 // -------------------------------------------------------------------- lista
@@ -57,6 +58,7 @@ class IncidentsScreen extends ConsumerWidget {
         Expanded(
           child: AsyncView<List<Incident>>(
             value: incidents,
+            keepData: true,
             builder: (list) {
               final visible = filter == null
                   ? list
@@ -67,12 +69,22 @@ class IncidentsScreen extends ConsumerWidget {
                               i.status == IncidentStatus.reopened))
                       .toList();
               if (visible.isEmpty) {
-                return EmptyState(s('no_incidents'), icon: Icons.folder_open_outlined);
+                return RefreshIndicator(
+                  onRefresh: () { refreshApiData(ref); return ref.refresh(incidentsProvider.future); },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      EmptyState(s(list.isEmpty ? 'incidents_empty' : 'no_incidents'), icon: Icons.folder_open_outlined),
+                    ],
+                  ),
+                );
               }
               return RefreshIndicator(
                 onRefresh: () { refreshApiData(ref); return ref.refresh(incidentsProvider.future); },
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  key: const PageStorageKey('incident_list'),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, floatingNavInset(context)),
                   itemCount: visible.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (_, i) => IncidentRow(
@@ -397,14 +409,11 @@ class _ApiIncidentActionsState extends ConsumerState<_ApiIncidentActions> {
       const SizedBox(height: 12),
       CsMutationButton(enabled: _status != i.status, icon: Icons.save_outlined,
           onPressed: () => ref.read(repositoryProvider).setIncidentStatus(i.id, _status), child: Text(s('save'))),
-      const SizedBox(height: 12),
-      CsCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(Icons.info_outline, size: 16, color: cs(context).faint),
-          const SizedBox(width: 8), Expanded(child: Text(s('backend_limits'),
-            style: TextStyle(color: cs(context).mut, fontSize: 12, fontWeight: FontWeight.w600)))]),
-        const SizedBox(height: 6),
-        Text(s('incident_limits'), style: TextStyle(color: cs(context).mut, fontSize: 12, height: 1.5)),
-      ])),
+      if (ref.watch(authProvider)?.isLead == false && i.assigneeId == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(s('incident_request_assignment'), style: TextStyle(color: cs(context).mut, fontSize: 12)),
+        ),
     ]);
   }
 }

@@ -14,10 +14,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit import emit
 from app.database import get_db
 
 # Aún no creado
@@ -154,7 +155,9 @@ async def create_epic(
             select(func.max(Epic.order_index))
             .where(Epic.application_id == epic_data.application_id)
         )
-        next_order = (max_order.scalar() or -1) + 1
+        # Un máximo de 0 es un orden válido: `or -1` lo descartaba y repetía el 0.
+        current_max = max_order.scalar()
+        next_order = 0 if current_max is None else current_max + 1
 
         # Crear nueva épica
         new_epic = Epic(
@@ -374,8 +377,14 @@ async def delete_epic(
         )
 
     try:
+        # La cascada de la base borra los tickets: se cuentan antes para auditar el alcance.
+        deleted_tickets = (await db.execute(
+            select(func.count(Ticket.id)).where(Ticket.epic_id == epic_id)
+        )).scalar_one()
         await db.execute(sa_delete(Epic).where(Epic.id == epic_id))
         await db.commit()
+        emit("epic.delete", "success", resource_type="epics", resource_id=epic_id,
+             deleted_tickets=deleted_tickets)
 
     except Exception as e:
         await db.rollback()
@@ -398,12 +407,7 @@ async def reorder_epic(
     db: AsyncSession = Depends(get_db)
 ) -> EpicResponse:
     """
-    Reordena una épica de forma ATÓMICA usando transacción SERIALIZABLE.
-    
-    GARANTÍAS CRÍTICAS:
-    - No hay race conditions incluso si múltiples clientes reordenan simultáneamente
-    - order_index nunca duplicado
-    - Bloqueo de filas (FOR UPDATE) previene interleaving de cambios
+    Cambia la posición en el listado y normaliza huecos de orden anteriores.
     
     Args:
         epic_id (int): ID de la épica a reordenar
@@ -418,90 +422,35 @@ async def reorder_epic(
         HTTPException: Si la épica no existe (404) o índice inválido (400)
     """
     try:
-        # Iniciar transacción EXPLÍCITA con savepoint
         async with db.begin_nested():
-            
-            # 1️⃣ CARGAR ÉPICA CON LOCK (FOR UPDATE)
-            # Esto previene que otro cliente modifique esta épica mientras estamos procesando
+            application_id = select(Epic.application_id).where(Epic.id == epic_id).scalar_subquery()
+            # Bloquear todas las filas en el mismo orden estable aunque cambien sus posiciones.
             result = await db.execute(
-                select(Epic)
-                .where(Epic.id == epic_id)
+                select(Epic.id, Epic.order_index)
+                .where(Epic.application_id == application_id)
+                .order_by(Epic.id)
                 .with_for_update()
             )
-            epic = result.scalar_one_or_none()
-            
-            if not epic:
+            rows = sorted(result.all(), key=lambda row: (row.order_index, row.id))
+            current = next((row for row in rows if row.id == epic_id), None)
+            if current is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Épica con ID {epic_id} no encontrada"
                 )
-            
-            # Extraemos los valores del objeto épica
-            old_index = epic.order_index
-            app_id = str(epic.application_id)
-            str_epic_id = str(epic_id)
             new_index = new_order.get("new_index", 0)
-
-            # 2️⃣ VALIDAR RANGO DE ÍNDICE
-            # Usamos ORM para que SQLAlchemy maneje la conversión UUID correctamente
-            # en cualquier backend (PostgreSQL y SQLite).
-            count_result = await db.execute(
-                select(func.count()).where(Epic.application_id == epic.application_id)
-            )
-            epic_count = count_result.scalar_one()
-
-            if new_index < 0 or new_index >= epic_count:
+            if type(new_index) is not int or not 0 <= new_index < len(rows):
                 raise ValueError(
-                    f"Índice de orden {new_index} fuera de rango [0, {epic_count-1}]"
+                    f"Índice de orden inválido. Usa una posición entre 0 y {len(rows) - 1}"
                 )
-
-            # 3️⃣ OPERACIÓN ATÓMICA: Actualizar order_index solo si es diferente
-            if new_index != old_index:
-                if new_index > old_index:
-                    # Desplazar HACIA ATRÁS: épicas entre old y new
-                    await db.execute(
-                        text(
-                            "UPDATE epics "
-                            "SET order_index = order_index - 1 "
-                            "WHERE application_id = :app_id "
-                            "AND order_index > :old_idx "
-                            "AND order_index <= :new_idx "
-                            "AND id != :epic_id"
-                        ),
-                        {
-                            "app_id": app_id,
-                            "old_idx": old_index,
-                            "new_idx": new_index,
-                            "epic_id": str_epic_id
-                        }
-                    )
-                else:
-                    # Desplazar HACIA ADELANTE: épicas entre new y old
-                    await db.execute(
-                        text(
-                            "UPDATE epics "
-                            "SET order_index = order_index + 1 "
-                            "WHERE application_id = :app_id "
-                            "AND order_index >= :new_idx "
-                            "AND order_index < :old_idx "
-                            "AND id != :epic_id"
-                        ),
-                        {
-                            "app_id": app_id,
-                            "new_idx": new_index,
-                            "old_idx": old_index,
-                            "epic_id": str_epic_id
-                        }
-                    )
-
-                # 4️⃣ ASIGNAR NUEVO ÍNDICE A LA ÉPICA
+            rows.remove(current)
+            rows.insert(new_index, current)
+            changed = {row.id: index for index, row in enumerate(rows) if row.order_index != index}
+            if changed:
                 await db.execute(
-                    text(
-                        "UPDATE epics "
-                        "SET order_index = :new_idx "
-                        "WHERE id = :epic_id"
-                    ),
-                    {"epic_id": str_epic_id, "new_idx": new_index}
+                    update(Epic).where(Epic.id.in_(changed))
+                    .values(order_index=case(changed, value=Epic.id))
+                    .execution_options(audit_resource_type="epics", audit_operation="bulk_update")
                 )
         
         # Commit de transacción
@@ -521,6 +470,9 @@ async def reorder_epic(
         epic_reloaded = result.unique().scalar_one()
         return EpicResponse.model_validate(epic_reloaded)
 
+    except HTTPException:
+        await db.rollback()
+        raise
     except ValueError as e:
         await db.rollback()
         raise HTTPException(

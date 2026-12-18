@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../data/api_repository.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
 import '../providers.dart';
+import 'ticket_management.dart';
 import 'ticket_sheets.dart';
 import 'widgets.dart';
 
@@ -18,11 +20,18 @@ class TicketDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(ticketDetailProvider(ticketId));
+    final current = detail.valueOrNull;
+    final repo = ref.watch(repositoryProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(detail.valueOrNull != null && detail.valueOrNull!.ticket.number > 0
             ? 'T-${detail.valueOrNull!.ticket.number}'
             : ref.watch(stringsProvider)('ticket')),
+        actions: [
+          if (repo is ApiRepository && current != null &&
+              (current.permissions.canEdit || current.permissions.canEditSubtasks || current.permissions.canDelete))
+            TicketManagementMenu(detail: current, repository: repo),
+        ],
       ),
       body: AsyncView<TicketDetail>(
         value: detail,

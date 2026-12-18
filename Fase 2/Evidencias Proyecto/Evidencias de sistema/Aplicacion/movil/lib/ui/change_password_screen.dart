@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers.dart';
 import 'auth_layout.dart';
+import 'password_rules.dart';
 
 class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
@@ -40,16 +41,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
           TextFormField(key: const Key('new_password'), controller: _new, obscureText: true, enabled: !state.busy,
             autocorrect: false, enableSuggestions: false, textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.newPassword],
-            decoration: InputDecoration(labelText: s('new_password'), prefixIcon: const Icon(Icons.lock_outline)), validator: (v) {
-              if (v == null || v.length < 8 || v.length > 128) {
-                return s('password_min');
-              }
-              if (!RegExp(r'[A-Z]').hasMatch(v) || !RegExp(r'[a-z]').hasMatch(v) ||
-                  !RegExp(r'[0-9]').hasMatch(v) || !RegExp(r'[!@#$%^&*()]').hasMatch(v)) {
-                return s('password_strength');
-              }
-              return null;
-            }),
+            decoration: InputDecoration(labelText: s('new_password'), prefixIcon: const Icon(Icons.lock_outline)), validator: (v) => newPasswordError(v, s.call)),
           const SizedBox(height: 16),
           TextFormField(key: const Key('confirm_password'), controller: _confirm, obscureText: true, enabled: !state.busy,
             autocorrect: false, enableSuggestions: false, textInputAction: TextInputAction.done,

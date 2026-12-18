@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit import emit
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models import User, UserDevice
@@ -97,6 +98,9 @@ async def update_push_preferences(
     current_user.preferences = {**(current_user.preferences or {}), "push": body.model_dump(mode="json")}
     db.add(current_user)
     await db.commit()
+    emit("device.preferences", "success", kind="mutation", resource_type="users",
+         resource_id=current_user.id, persistence="committed",
+         changed_fields=["push.enabled", "push.muted_types"])
     return body
 
 
@@ -121,3 +125,5 @@ async def delete_device(
         )
     await db.delete(device)
     await db.commit()
+    emit("device.delete", "success", kind="mutation", resource_type="user_devices",
+         resource_id=device_id, persistence="committed")

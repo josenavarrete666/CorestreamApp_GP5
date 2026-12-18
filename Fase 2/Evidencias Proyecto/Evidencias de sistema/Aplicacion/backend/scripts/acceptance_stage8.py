@@ -21,6 +21,7 @@ from app.middleware.auth import create_access_token
 from app.models import Application, Base, Epic, Notification, Role, Ticket, User
 from app.redis_client import close_redis, init_redis
 from app.scripts.create_admin import create_admin
+from app.scripts.tool_target import require_legacy_database
 from app.services.auth_service import AuthService
 from app.services.notification_service import create_notification, publish_notification
 
@@ -46,6 +47,7 @@ async def run(action: str, run_id: UUID, path: Path) -> dict:
     redis_url = urlparse(settings.REDIS_URL)
     if redis_url.hostname != "redis" or redis_url.path != "/0":
         raise RuntimeError("Expected Docker development Redis db 0")
+    await require_legacy_database("acceptance_stage8")
     prefix = f"Verification stage 8 - {run_id}"
     ids = identifiers(run_id)
     if action == "setup" and not await asyncio.to_thread(path.exists):

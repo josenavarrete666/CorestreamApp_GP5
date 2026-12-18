@@ -30,6 +30,9 @@ os.environ.setdefault("REFRESH_TOKEN_EXPIRE_DAYS", "7")
 os.environ.setdefault("ENVIRONMENT", "test")
 # Los tests nunca contactan a Firebase aunque el contenedor tenga la credencial.
 os.environ["FIREBASE_CREDENTIALS_FILE"] = ""
+os.environ["AUDIT_SPOOL_DIR"] = ""
+os.environ["AUDIT_SIGNING_KEY_FILE"] = ""
+os.environ["AUDIT_REQUIRED"] = "false"
 
 # ── SQLite no tiene un compilador para JSONB (usado en TicketEvent.detail) ──
 # Se delega al visitor de JSON, que es equivalente a efectos de estos tests.

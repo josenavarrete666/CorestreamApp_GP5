@@ -20,7 +20,7 @@ class ApplicationCreate(BaseModel):
         icon: Identificador o URL del ícono de la aplicación (opcional)
     """
     name: str = Field(..., max_length=255)
-    description: Optional[str] = Field(None, max_length=5_000)
+    description: Optional[str] = Field(None, max_length=1_000)
     color: Optional[str] = Field(None, max_length=7)
     icon: Optional[str] = Field(None, max_length=100)
 
@@ -81,7 +81,7 @@ class ApplicationUpdate(BaseModel):
         icon: Nuevo ícono (opcional)
     """
     name: Optional[str] = Field(None, max_length=255)
-    description: Optional[str] = Field(None, max_length=5_000)
+    description: Optional[str] = Field(None, max_length=1_000)
     color: Optional[str] = Field(None, max_length=7)
     icon: Optional[str] = Field(None, max_length=100)
 

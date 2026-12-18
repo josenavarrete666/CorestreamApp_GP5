@@ -6,14 +6,43 @@ mantener los cambios coherentes con las convenciones del código existente.
 ## Alcance y documentos de entrada
 
 - Esta carpeta es la raíz de desarrollo: Flutter/Dart, FastAPI, PostgreSQL y Redis.
-- Consultar `README.md` y `TODO_SETUP.md` antes de desarrollar. El estado,
+- Consultar `README.md` y `guides/TODO_SETUP.md` antes de desarrollar. El estado,
   decisiones y evidencia histórica están en `docs/estado-actual.md`.
 - **Leer primero `docs/traspaso-agente.md`**: resume lo hecho en la etapa 9
   (APP-03/APP-06, Android, push), decisiones a respetar, pendientes y trampas
-  del entorno. Para levantar el proyecto: `docs/puesta-en-marcha-equipo.md`.
+  del entorno. Para levantar el proyecto: `guides/puesta-en-marcha-equipo.md`.
+- Para adaptar Docker Desktop y continuar con el siguiente requerimiento:
+  `guides/continuacion-equipo-docker-desktop.md`.
+- Para auditoría y el traspaso al compañero/agente: `guides/puesta-en-marcha-auditoria.md`.
+  La adaptación del launcher y aceptación en Docker Desktop corresponden al compañero;
+  conservar el contrato, secretos, datos y procedimiento común de Compose.
 - Las etapas 1–8, 8-Bis y ARR-FLUTTER están cerradas. **La etapa 9 está en curso
-  desde el 04-11-2026 por indicación del usuario, con APP-03 y APP-06**; los demás
-  requisitos de E1 necesitan su propia indicación. Una tarea de mantenimiento o
+  desde el 04-11-2026 por indicación del usuario, con APP-03 y APP-06**.
+  **TRV-07 también tiene autorización expresa** y su implementación local se
+  documenta en `docs/auditoria-trv07.md`. **TRV-01 fue autorizado el 08-11-2026**:
+  contrato/inventario en `docs/multiempresa-trv01.md` y `docs/trv01-cobertura.json`.
+  TRV-01.2 tiene esquema candidato y ensayo aislado en `docs/migracion-multiempresa-trv01.md`;
+  TRV-01.3 verifica contexto/auth/sesiones en `docs/contexto-multiempresa-trv01.md`.
+   TRV-01.4 integra/verifica dominios HTTP en `docs/dominios-http-multiempresa-trv01.md`.
+   TRV-01.5/.6 en `docs/efectos-plataforma-trv01.md`; activación y recuperación en
+   `guides/despliegue-multiempresa-trv01.md`. Aceptación Android completada sobre el ensayo
+   (`guides/aceptacion-android-trv01.md`). Cada copia se migra por separado: sin
+   `TRV01_ACTIVATION=multi` en su `.env` sigue en legacy. Una copia ya migrada exige
+   `--client-code` en las herramientas de datos (en la de referencia, `corestream-demo`).
+  Una cuenta pertenece a una empresa, correo único global; panel de plataforma
+  separado en Flutter Web, solo gestión de empresas/alta inicial del ADMIN.
+  `alembic.ini` conserva head legacy; `alembic-trv01.ini` es opt-in candidato.
+  `app.tenancy_candidate:create_candidate_app` es solo de ensayo, en proceso
+   separado de `app.main`; no combinar mappers ni suites activas en un proceso.
+   `app.multitenant:app` y `docker-compose.trv01.yml` son la activación opt-in.
+  No activar multiempresa sobre datos reales sin cumplir la guía de despliegue.
+  **TRV-02 fue autorizado el 09-11-2026**: `docs/planes-trv02.md`.
+  **TRV-08 fue autorizado el 18-11-2026**: `guides/retencion-trv08.md` (plazos por plan,
+  gracia, tarea `audit-retention`, rotación del spool y exportación NDJSON).
+  **Alta de cuentas por invitación (21-11-2026)** y **alta de proyectos/épicas y baja de proyectos
+  desde la app (22-11-2026)** fueron indicados expresamente por el usuario: `docs/contratos-api.md`
+  secciones 10 y 11.
+  Los demás requisitos de E1 necesitan su propia indicación. Una tarea de mantenimiento o
   documentación no autoriza iniciar requisitos nuevos.
 - El desarrollo posterior acordado corresponde a Equipo 1: sesión, seguridad y
   plataforma. Requisitos nuevos de E2/E3 requieren ampliar expresamente el alcance.
@@ -65,12 +94,16 @@ contrastar sus afirmaciones con el código actual.
   nunca usan la credencial real (conftest vacía `FIREBASE_CREDENTIALS_FILE`).
   La entrega real se acredita en Android, no en Edge.
 - La API persiste/publica notificaciones directamente; ARQ no forma parte del arranque.
+- Auditoría: contexto verificado, spool Ed25519/fsync y collector create-only.
+  Conservar la separación entre resultado HTTP, commit y revocación; un SAVEPOINT
+  no es commit. SQL textual mutante nuevo debe declarar los metadatos de auditoría
+  indicados en `docs/auditoria-trv07.md`, sin registrar SQL ni parámetros.
 
 ## Entorno e inicio local
 
 Windows/PowerShell 5.1 y Docker Engine/Compose dentro de Ubuntu-24.04/WSL2.
 Flutter >= 3.35.0 y Node.js >= 22 en PATH; las herramientas Node no requieren npm.
-Procedimiento completo y bootstrap de ADMIN: `GUIA_EJECUCION.md`.
+Procedimiento completo y bootstrap de ADMIN: `guides/GUIA_EJECUCION.md`.
 
 Desde la raíz, en dos terminales independientes que permanecen abiertas:
 
@@ -89,6 +122,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-flutter.ps1
 - Una instalación nueva usa `scripts/init-env.ps1`, después `scripts/start.ps1 -Build`
   y prepara cuentas/datos propios. No sobrescribir `.env` ni ADMIN existentes.
 - PostgreSQL Docker se publica en 5433 y Redis en 6380 desde Windows.
+- Perfil opcional de auditoría: `scripts/start-audit.ps1 -Build`, foreground WSL.
+  Kibana `localhost:5601`, Elasticsearch loopback9201. Claves de firma/públicas en
+  `backend/.local/audit/`; passwords del motor en `.local/audit/`, fuera del bind
+  mount de la API. No volver a reunirlos dentro de `backend/`.
 - Preferir comandos PowerShell sencillos, uno por uno, desde la carpeta apropiada.
   No asumir que los servicios siguen activos porque una evidencia anterior lo indica.
 
@@ -96,9 +133,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-flutter.ps1
 
 - Preservar ADMIN, dataset beta, datos manuales y volúmenes. Para detener el entorno
   usar Ctrl+C o `docker compose stop`; **no usar `docker compose down -v`**.
-- `.env`, `backend/.local/`, `.verification/`, `.cache/`, `.pub-cache/`, builds,
+- `.env`, `backend/.local/`, `.local/`, `.verification/`, `.cache/`, `.pub-cache/`, builds,
   storage y backups son locales y están excluidos. No versionar sus valores.
-- Consultar `docs/carga-beta-8bis.md` para carga/check/cleanup y protección local.
+- Consultar `guides/carga-beta-8bis.md` para carga/check/cleanup y protección local.
   En NTFS/WSL, chmod no sustituye las ACL Windows.
 - Preparar UUID/manifiesto frescos para aceptación mutante. No reutilizar fixtures
   retirados ni ejecutar esas pruebas sobre el dataset beta o el conjunto manual.
@@ -131,11 +168,15 @@ Para documentación y selección publicable, desde la raíz sin iniciar servicio
 ```powershell
 node scripts/verification/check-doc-links.mjs
 node scripts/verification/check-repository.mjs
+python -B scripts/verification/check-tenancy-inventory.py
 git diff --check
 ```
 
-- Revisar también los enlaces de este archivo: el comprobador actual enumera
-  README/guía/TODO/móvil y Markdown de docs/scripts, no AGENTS.md.
+- El comprobador documental incluye este archivo, README/guía/TODO/móvil y
+  Markdown de docs/scripts. `check-audit.mjs` necesita el perfil audit saludable;
+  solo genera una sonda GET y comprueba su evento/permisos, sin mutar contenido beta.
+- El inventario TRV-01 es estático y requiere Python >=3.11: detecta cambios en
+  declaraciones/cobertura, sin importar la API ni acreditar aislamiento runtime.
 - Registrar fecha, comando, salida, resultado y alcance real. Mantener evidencia
   privada en `.verification/` y resumen sanitizado en `docs/estado-actual.md`.
 - No presentar resultados históricos como suites reejecutadas ni sumar capturas

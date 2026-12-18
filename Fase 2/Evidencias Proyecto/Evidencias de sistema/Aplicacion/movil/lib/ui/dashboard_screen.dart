@@ -8,6 +8,7 @@ import '../providers.dart';
 import 'incidents_screens.dart';
 import 'projects_screens.dart';
 import 'ticket_detail_screen.dart';
+import 'floating_nav_bar.dart';
 import 'widgets.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -43,7 +44,7 @@ class _LeaderHome extends ConsumerWidget {
     final c = cs(context);
     final s = ref.watch(stringsProvider);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, floatingNavInset(context)),
       children: [
         StatGrid(
           children: [
@@ -103,14 +104,15 @@ class _DeveloperHome extends ConsumerWidget {
     final c = cs(context);
     final s = ref.watch(stringsProvider);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, floatingNavInset(context)),
       children: [
         StatGrid(
           children: [
             StatTile(value: '${d.stats['mine']}', label: s('st_mine')),
             StatTile(value: '${d.stats['prog']}', label: s('st_prog'), color: c.acc),
             StatTile(value: d.stats['doneWeek']?.toString() ?? '—', label: s('st_done_week'), color: c.green),
-            StatTile(value: '${d.stats['incidents']}', label: s('my_incidents'), color: c.amber),
+            if (ref.watch(hasFeatureProvider('incidents')))
+              StatTile(value: '${d.stats['incidents']}', label: s('my_incidents'), color: c.amber),
           ],
         ),
         SectionLabel(s('st_mine')),

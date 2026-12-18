@@ -1,0 +1,8 @@
+# Solo para la prueba de capacidad V-06 (docs/plan-pruebas.md). Hace que el límite por IP lea la última
+# entrada de X-Forwarded-For, para que cada usuario virtual simule su propia IP. Ese encabezado lo controla
+# el cliente: NO dejar esta configuración activa fuera de la prueba. Al terminar, volver a levantar el
+# backend sin este archivo.
+services:
+  backend:
+    environment:
+      XFF_CLIENT_POSITION: "1"

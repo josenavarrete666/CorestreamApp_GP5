@@ -31,6 +31,12 @@ try {
     }
     $dbUser = if ($envValues['POSTGRES_USER']) { $envValues['POSTGRES_USER'] } else { 'corestream' }
     $dbName = if ($envValues['POSTGRES_DB']) { $envValues['POSTGRES_DB'] } else { 'corestream' }
+    # En una instalación migrada, las herramientas exigen empresa destino explícita.
+    $target = @()
+    if ($envValues['TRV01_ACTIVATION'] -eq 'multi') {
+        if (-not $envValues['TRV01_INITIAL_CLIENT_CODE']) { throw 'Falta TRV01_INITIAL_CLIENT_CODE en .env.' }
+        $target = @('--client-code', $envValues['TRV01_INITIAL_CLIENT_CODE'])
+    }
     function Invoke-Sql([string]$sql) {
         $out = & docker.exe compose exec -T postgres psql -U $dbUser -d $dbName -t -A -c $sql
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo consultar PostgreSQL. ¿Está el backend arriba?' }
@@ -44,7 +50,7 @@ try {
         [IO.File]::WriteAllText($passwordFile, $admin.password, $utf8)
         try {
             & docker.exe compose exec -T backend python -m app.scripts.create_admin `
-                --email $admin.email --full-name $admin.nombre --password-file /app/.local/admin-password.tmp
+                --email $admin.email --full-name $admin.nombre --password-file /app/.local/admin-password.tmp @target
             if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el ADMIN.' }
         } finally {
             Remove-Item -LiteralPath $passwordFile -Force -ErrorAction SilentlyContinue
@@ -66,7 +72,7 @@ try {
     if (-not (Test-Path -LiteralPath $contentFile)) {
         $dataset = [guid]::NewGuid().ToString()
         & docker.exe compose exec -T backend python -m scripts.beta_content setup $dataset `
-            --local-file .local/beta-content.json --admin-file .local/admin.json | Out-Null
+            --local-file .local/beta-content.json --admin-file .local/admin.json @target | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'La carga del dataset beta falló.' }
         'Dataset beta cargado.'
     } else {
@@ -76,10 +82,10 @@ try {
     # 4. Contraseñas compartidas del equipo y verificación.
     & docker.exe compose exec -T backend python -m scripts.dev_accounts apply `
         --credentials-file .local/credenciales-dev.json `
-        --manifest .local/admin.json --manifest .local/beta-content.json
+        --manifest .local/admin.json --manifest .local/beta-content.json @target
     if ($LASTEXITCODE -ne 0) { throw 'No se pudieron aplicar las contraseñas compartidas.' }
     $dataset = ([IO.File]::ReadAllText($contentFile, $utf8) | ConvertFrom-Json).dataset_id
-    & docker.exe compose exec -T backend python -m scripts.beta_content check $dataset --local-file .local/beta-content.json | Out-Null
+    & docker.exe compose exec -T backend python -m scripts.beta_content check $dataset --local-file .local/beta-content.json @target | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'La verificación del dataset beta falló.' }
     'Cuentas @alloxentric listas. Las contraseñas están en backend\.local\credenciales-dev.json.'
 } finally {

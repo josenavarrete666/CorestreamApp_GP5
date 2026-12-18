@@ -1,6 +1,7 @@
 # Herramientas de verificación
 
-Herramientas versionadas que utilizan módulos incorporados de **Node.js >= 22**.
+Herramientas versionadas que utilizan módulos incorporados de **Node.js >= 22**;
+el inventario TRV-01 usa biblioteca estándar de **Python >=3.11**.
 No requieren `npm install`. Se resuelven respecto de la raíz del proyecto, no
 respecto de la ruta de este equipo. Resultados y capturas se guardan en
 `.verification/`, que continúa ignorada por Git.
@@ -8,7 +9,7 @@ respecto de la ruta de este equipo. Resultados y capturas se guardan en
 ## Comprobaciones sin servidor
 
 El arranque diario de la web API se realiza con `scripts/start-flutter.ps1`
-desde la raíz; [ARR-FLUTTER](../../docs/arranque-flutter.md) registra preparación,
+desde la raíz; [ARR-FLUTTER](../../guides/arranque-flutter.md) registra preparación,
 actualización Dart, acceso Edge, errores y cierre con Ctrl+C. La caché y la
 evidencia de ese recorrido permanecen excluidas de la publicación.
 
@@ -19,12 +20,12 @@ node scripts/verification/check-doc-links.mjs
 node scripts/verification/check-repository.mjs
 ```
 
-- `check-doc-links.mjs`: comprueba enlaces a archivos locales en README, guía,
+- `check-doc-links.mjs`: comprueba enlaces a archivos locales en AGENTS, README, guía,
   TODO y todos los Markdown de `docs/` y `scripts/`; omite URLs externas y bloques
   de código. No comprueba los fragmentos de encabezados.
 - `check-repository.mjs`: requiere Git, crea un repositorio temporal fuera de
   la carpeta de trabajo y comprueba qué archivos incluirían las reglas actuales.
-  Verifica 27 casos de exclusión y archivos esenciales, copia los candidatos a
+  Verifica 31 casos de exclusión y archivos esenciales, copia los candidatos a
   una carpeta aislada y ejecuta allí comprobaciones de enlaces/sintaxis Node.
   Retira la carpeta temporal al terminar. No crea `.git` en este proyecto,
   no prepara commits y no contacta con GitHub.
@@ -33,6 +34,99 @@ node scripts/verification/check-repository.mjs
 - El comprobador simula una primera publicación de los archivos de trabajo.
   Si después ya tienes un repositorio, revisar también `git status` y los archivos
   preparados: las reglas de ignore no retiran archivos previamente versionados.
+
+### Ensayos efímeros TRV-01
+
+Todos requieren una terminal WSL abierta y solo retiran recursos propios por nombre o etiqueta.
+Desde la raíz, con el prefijo `wsl -d Ubuntu-24.04 -u root --cd "$PWD" --exec /bin/bash`:
+
+| Herramienta | Uso |
+|---|---|
+| `scripts/verification/trv01-env.sh up/test/down` | PostgreSQL tmpfs y Redis sin puertos para suites; acepta `TRV01_SCHEMA_TESTS` y `TRV01_CONTEXT_TESTS` |
+| `scripts/verification/trv01-audit-rehearsal.sh` | Elasticsearch efímero: índice v1, rechazo sin mapping, ampliación y coexistencia v1/v2 |
+| `scripts/verification/trv01-rehearsal.sh` | Proyecto Compose propio (API 8091): legacy, backup/restore, migración, operador y `remove` |
+
+Con ese ensayo activo, en Windows: `node scripts/verification/trv01-acceptance.mjs seed-legacy`,
+`accept` o `fixtures`, y `node scripts/verification/edge-platform.mjs` con la web y el panel
+compilados contra `http://localhost:8091` y servidos en 7358 y 7359 mediante `CS_WEB_BUILD` y
+`CS_WEB_PORT`. Guía: [despliegue](../../guides/despliegue-multiempresa-trv01.md).
+
+### Inventario y cobertura del contrato TRV-01
+
+```powershell
+python -B scripts/verification/check-tenancy-inventory.py
+python -B scripts/verification/check-tenancy-inventory.py --inventory
+python -B scripts/verification/check-tenancy-inventory.py --candidate-inventory
+```
+
+El primer comando contrasta AST de modelos y routers registrados con
+[`docs/trv01-cobertura.json`](../../docs/trv01-cobertura.json); exige política y
+escenarios de aceptación para cada tabla/handler. El segundo imprime el inventario
+observado para revisar cambios. No escribe archivos ni importa/arranca la API.
+El tercero imprime las122 operaciones HTTP multiempresa y su WebSocket (13 auth, 7 de
+gestión de plataforma, 99 de dominios y 3 técnicas); la comprobación habitual exige cobertura de cada handler y sus artefactos. Los dominios
+reutilizan las políticas empresariales/excepciones del inventario normal; auth
+tiene políticas separadas. Se rechazan duplicados exactos también en el candidato.
+Baseline: 17 tablas, 16 empresariales previstas, 112 declaraciones (111 HTTP/1 WS),
+incluidas rutas ocultas. Clasifica las excepciones públicas, detecta duplicados
+exactos y muestra routers no registrados. No inspecciona DDL aplicado, sombras
+de rutas ni comportamiento de consultas. `behavior_verified: false` es intencional.
+Ante diferencias revisar conjuntamente [contrato](../../docs/multiempresa-trv01.md),
+manifiesto y matriz; no confundir inventario coincidente con aislamiento aprobado.
+El manifiesto también referencia los artefactos de esquema candidato TRV-01.2;
+el checker valida su presencia/cobertura, no ejecuta DDL. Ensayo PostgreSQL real,
+guardias de destino y restore: [migración candidata](../../docs/migracion-multiempresa-trv01.md).
+`python -m scripts.check_tenancy_migration` se ejecuta dentro de la imagen backend,
+solo contra el fixture efímero marcado, siguiendo esa guía.
+Pruebas PG/Redis/HTTP del contexto y regresión de sesión Flutter:
+[candidato TRV-01.3](../../docs/contexto-multiempresa-trv01.md). Las suites candidatas
+activas y legacy se ejecutan en procesos separados; sus mappers no se mezclan.
+Referencias, agregados, escrituras y capacidades públicas:
+[candidato HTTP TRV-01.4](../../docs/dominios-http-multiempresa-trv01.md).
+
+## Auditoría TRV-07 — motor real
+
+Secuencia para el compañero y su agente, incluido el contrato de arranque Compose:
+[puesta en marcha de auditoría](../../guides/puesta-en-marcha-auditoria.md).
+
+Con el perfil `audit` saludable, ejecutar desde la raíz:
+
+```powershell
+node scripts/verification/check-audit.mjs
+```
+
+Genera un GET salud con RequestID fresco y verifica evento indexado, firma con
+Node/clave pública confiable, consulta Kibana, 401 anónimo, reader read-only,
+ingesta create-only y rechazos de overwrite/delete/replay. Contraseñas se leen
+de `.local/audit/`, fuera del montaje de la API, sin imprimirse. Solo intenta
+sobrescribir su sonda y borrar un UUID inexistente, con 403 esperado.
+
+Reportes privados `audit-probe-<id>.json` y `audit-check-<id>.json` en
+`.verification/`. Para probar una caída real, `--request-id <id> --probe-only`
+emite/conserva la sonda; tras recuperar el motor, `--request-id <id>
+--skip-generate` verifica ese mismo evento. Procedimiento y garantías en la
+[guía TRV-07](../../docs/auditoria-trv07.md). No envía FCM ni crea contenido beta.
+
+### Preparar la consulta visual de Kibana
+
+```powershell
+node scripts/verification/prepare-audit-console.mjs
+node scripts/verification/prepare-audit-console.mjs --verify-only
+```
+
+La primera invocación crea la sesión **CoreStream — Auditoría** si falta; conserva
+una existente. La segunda solo verifica, sin aprovisionar. Usa la API Saved Objects
+compatible con Kibana9.5.6 y la data view ya preparada, con cuatro pestañas:
+todos los eventos, errores/parciales, accesos rechazados y commits confirmados.
+Orden descendente, últimos7 días, 25 filas y columnas de identidad/acción/recurso,
+resultado HTTP, origen y correlación. Los ajustes existentes no se sobrescriben:
+si difieren de la plantilla, la verificación lo informa.
+
+Comprueba lectura y HTML Discover con `audit_reader`, actualización403 y borrado403
+sobre un ID inexistente. Reporte privado `audit-console-report.json`; passwords
+locales de `.local/audit/` sin imprimir. Solo escribe configuración de consulta
+cuando falta la sesión, sin modificar registros auditados ni contenido de negocio.
+URL e instrucciones en la [guía TRV-07](../../docs/auditoria-trv07.md).
 
 ## Automatizaciones Edge — beta/API actual
 
@@ -47,7 +141,7 @@ $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.ex
 
 Los perfiles de aceptación pertenecen a datos preparados con
 `backend/scripts/acceptance_beta.py`, descritos en la
-[guía](../../GUIA_EJECUCION.md). El manifiesto privado por defecto es
+[guía](../../guides/GUIA_EJECUCION.md). El manifiesto privado por defecto es
 `backend/.local/beta-manual.json`; para elegir un conjunto fresco:
 
 ```powershell
@@ -139,7 +233,7 @@ el manifiesto para diagnóstico/retiro por UUID. Una segunda prueba de cambio
 obligatorio necesita otro fixture nuevo. Cleanup conserva el ADMIN y aborta si
 hay referencias ajenas. En NTFS/WSL, comprobar ACL Windows; permisos Linux 0600
 no sustituyen esa comprobación. Si la ACL no está preparada, seguir
-[la guía de protección local](../../docs/carga-beta-8bis.md).
+[la guía de protección local](../../guides/carga-beta-8bis.md).
 
 Los reportes `8b5-{visual,sessions,password}-report.json` y las capturas `8b5-*.png`
 se guardan localmente; repetir el mismo recorrido sobrescribe sus nombres.
@@ -212,6 +306,24 @@ otras pantallas, termina en oscuro ES/logout y guarda `8b8-acceptance-report.jso
 Para continuar un checkpoint aprobado con el mismo build/dataset:
 `acceptance-suite --resume --report`. Los casos completados no se repiten.
 [Resultados, datos y límites](../../docs/estado-actual.md).
+
+## Plan de pruebas: humo, API en vivo, volumen, destructivas y evidencia
+
+Diseño, trazabilidad y comandos en el [plan de pruebas](../../docs/plan-pruebas.md). Todo corre sobre la empresa de
+pruebas `pruebas-qa` con usuarios sintéticos de `app.scripts.qa_users` (contraseña en `backend/.local/qa/`, fuera
+de Git).
+
+| Script | Qué hace |
+|---|---|
+| `smoke.mjs [--with-audit]` | Humo H-01 a H-08 |
+| `api-checks.mjs` | Funcionales y de seguridad en vivo (S-01, S-03 a S-06, S-08, F-01, F-03 a F-06, F-08) |
+| `load-auth.mjs --scenario NOMBRE` | Volumen y sesiones repetidas V-01 y V-03 a V-08 |
+| `destructive.mjs --confirm` | Caída de Elasticsearch, caída de Redis y reinicio del backend (D-04, D-06, D-07) |
+| `evidence-report.mjs --out CARPETA` | Junta los resultados y arma la matriz de casos, la trazabilidad, el reporte HTML y los datos del Excel; avisa si falta una evidencia citada |
+| `build-evidence-workbook.ps1 -Folder CARPETA` | Construye el informe Excel (8 hojas, capturas incrustadas) y su PDF con Microsoft Excel instalado |
+
+Desde Git Bash, una ruta de contenedor como `/app/...` en un argumento se convierte en ruta de Windows: usar
+`MSYS_NO_PATHCONV=1` o PowerShell para los comandos `docker compose exec` que llevan rutas.
 
 ## Automatización demo
 

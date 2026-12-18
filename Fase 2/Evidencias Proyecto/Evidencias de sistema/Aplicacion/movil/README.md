@@ -4,16 +4,16 @@ La base Flutter ofrece **demo de la beta** e **interfaz beta integrada con la AP
 actual**: Inicio/Mi trabajo, proyectos/tablero/tickets, incidencias, Equipo,
 campana/avisos y Ajustes. El login comparte la estética beta y conserva su ciclo de sesión.
 
-Entorno: [README raíz](../README.md) y [guía de ejecución](../GUIA_EJECUCION.md).
+Entorno: [README raíz](../README.md) y [guía de ejecución](../guides/GUIA_EJECUCION.md).
 Contrato: [contratos-api.md](../docs/contratos-api.md).
 Acciones y límites: [matriz beta/API](../docs/matriz-beta-api.md).
 Resultados, decisiones y presentación: [estado actual](../docs/estado-actual.md).
 Web ya preparado para Edge; Android se genera y valida en etapa 10.
 8B.1–8B.8 completadas; contenido, identidad, login, pantallas e interacción aceptados.
 Semántica de segunda épica corregida. ARR-FLUTTER completado y comprobado.
-Etapa 9 permanece en pausa; [pendientes de E1/Android](../TODO_SETUP.md).
+Etapa 9 permanece en pausa; [pendientes de E1/Android](../guides/TODO_SETUP.md).
 [Correspondencia del contenido](../docs/contenido-beta-8bis.md).
-[Carga y cuentas locales](../docs/carga-beta-8bis.md).
+[Carga y cuentas locales](../guides/carga-beta-8bis.md).
 [Roles y permisos](../docs/roles-permisos.md).
 
 ## Arranque rápido
@@ -27,7 +27,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-flutter.ps1
 Prepara/reutiliza el build API y abre Edge en `http://localhost:7358/`. Mantener
 la terminal abierta; Ctrl+C detiene solo la web. Después de cambiar Dart, detener
 y ejecutar otra vez para recompilar. Requiere Flutter y Node.js >= 22 en `PATH`.
-[Opciones y evidencia ARR-FLUTTER](../docs/arranque-flutter.md).
+[Opciones y evidencia ARR-FLUTTER](../guides/arranque-flutter.md).
 
 Para demo/debug y comprobaciones, desde `corestream-docker/movil/`, ejecutar
 cada línea por separado:

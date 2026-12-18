@@ -62,7 +62,8 @@ def test_traceback_va_dentro_del_mensaje():
         rec = _record("fallo", logging.ERROR, sys.exc_info())
     out = json.loads(JSONFormatter().format(rec))
     assert out["message"].startswith("fallo\nTraceback")
-    assert "ValueError: explotó" in out["message"]
+    assert "ValueError" in out["message"]
+    assert "explotó" not in out["message"]  # Los valores pueden incluir parámetros SQL/secretos.
 
 
 # ---------------------------------------------------------------------------

@@ -17,13 +17,15 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit import emit
 from app.config import get_settings
 from app.database import get_db
 from app.middleware.auth import require_role
+from app.middleware.rate_limit import rate_limit_invitation_create, rate_limit_invitation_token
 from app.models import Invitation, Role, User, UserRole
 from app.schemas import (
     InvitationAccept,
@@ -34,15 +36,31 @@ from app.schemas import (
     InvitationResponse,
 )
 from app.services.auth_service import AuthService
-from app.services.email_service import send_invitation_email
+from app.services.email_service import build_app_url, send_invitation_email
+from app.services.tenant_google_auth import verify_google_credential
+from app.tenancy import InvitationPrincipal
 
 router = APIRouter(prefix="/api/invitations", tags=["Invitaciones"])
 
 INVITATION_TTL_DAYS = 7
+CANCELLED_TOKEN_PREFIX = "cancelled:"
 
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _company_name(db: AsyncSession) -> str | None:
+    """Nombre de la empresa de la sesión; None en una instalación sin multiempresa."""
+    principal = getattr(db.sync_session, "principal", None)
+    return getattr(getattr(principal, "client", None), "name", None)
+
+
+def _google_allowed(db: AsyncSession) -> bool:
+    principal = getattr(db.sync_session, "principal", None)
+    return (isinstance(principal, InvitationPrincipal)
+            and principal.client.google_sso_enabled
+            and bool(get_settings().GOOGLE_SSO_PROJECT_ID))
 
 
 @router.post(
@@ -51,24 +69,19 @@ def _hash_token(token: str) -> str:
     status_code=status.HTTP_201_CREATED,
     summary="Crear invitación",
     description=(
-        "Genera un enlace de invitación de un solo uso. ADMIN puede invitar con "
-        "cualquier rol; TEAM_LEADER solo puede invitar con rol DEVELOPER (para "
-        "sumar desarrolladores a su propio equipo, no para crear otros "
-        "TEAM_LEADER ni ADMIN)."
+        "Genera un enlace de invitación de un solo uso y lo envía por correo. "
+        "Solo el ADMIN invita, con cualquier rol; la empresa de la invitación "
+        "es la del ADMIN."
     ),
 )
 async def create_invitation(
     data: InvitationCreate,
-    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.TEAM_LEADER])),
+    request: Request,
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
     db: AsyncSession = Depends(get_db),
 ) -> InvitationResponse:
+    await rate_limit_invitation_create(request, current_user.id)
     email = data.email.lower().strip()
-
-    if current_user.role.name == UserRole.TEAM_LEADER.value and data.role != UserRole.DEVELOPER.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Un TEAM_LEADER solo puede invitar con rol DEVELOPER",
-        )
 
     existing_user = await db.execute(select(User).where(User.email == email))
     if existing_user.scalars().first() is not None:
@@ -102,11 +115,13 @@ async def create_invitation(
     db.add(invitation)
     await db.commit()
     await db.refresh(invitation)
+    emit("invitation.create", "success", resource_type="invitations", resource_id=invitation.id)
 
-    settings = get_settings()
-    frontend_origin = settings.ALLOWED_ORIGINS[0] if settings.ALLOWED_ORIGINS else ""
-    invite_url = f"{frontend_origin}/#/invite/{raw_token}"
-    email_sent = await send_invitation_email(to_email=email, role=data.role, invite_url=invite_url)
+    invite_url = build_app_url(f"/#/invite/{raw_token}")
+    email_sent = await send_invitation_email(
+        to_email=email, role=data.role, invite_url=invite_url,
+        company_name=_company_name(db),
+    )
 
     return InvitationResponse(
         id=invitation.id,
@@ -115,6 +130,7 @@ async def create_invitation(
         token=raw_token,
         expires_at=invitation.expires_at,
         email_sent=email_sent,
+        invite_url=invite_url,
     )
 
 
@@ -123,20 +139,16 @@ async def create_invitation(
     response_model=list[InvitationListItem],
     summary="Listar invitaciones pendientes",
     description=(
-        "Invitaciones sin usar (caducadas o no). ADMIN ve todas; TEAM_LEADER "
-        "solo las que él mismo creó — coherente con que solo puede invitar a "
-        "sus propios desarrolladores. Debe declararse antes de GET /{token} "
-        "para que 'pending' no se intente resolver como un token."
+        "Invitaciones sin usar (caducadas o no) de la empresa del ADMIN. Debe "
+        "declararse antes de GET /{token} para que 'pending' no se intente "
+        "resolver como un token."
     ),
 )
 async def list_pending_invitations(
-    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.TEAM_LEADER])),
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
     db: AsyncSession = Depends(get_db),
 ) -> list[InvitationListItem]:
-    query = select(Invitation).where(Invitation.used_at.is_(None))
-    if current_user.role.name == UserRole.TEAM_LEADER.value:
-        query = query.where(Invitation.created_by_id == current_user.id)
-    query = query.order_by(Invitation.created_at.desc())
+    query = select(Invitation).where(Invitation.used_at.is_(None)).order_by(Invitation.created_at.desc())
 
     result = await db.execute(query)
     invitations = result.scalars().all()
@@ -169,23 +181,14 @@ async def list_pending_invitations(
 )
 async def resend_invitation(
     invitation_id: UUID,
-    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.TEAM_LEADER])),
+    request: Request,
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
     db: AsyncSession = Depends(get_db),
 ) -> InvitationResendResponse:
-    result = await db.execute(select(Invitation).where(Invitation.id == invitation_id))
-    invitation = result.scalar_one_or_none()
-
-    if invitation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitación no encontrada")
-
-    if current_user.role.name == UserRole.TEAM_LEADER.value and (
-        invitation.created_by_id != current_user.id or invitation.role != UserRole.DEVELOPER.value
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Un TEAM_LEADER solo puede reenviar invitaciones de DEVELOPER que él mismo creó",
-        )
-
+    await rate_limit_invitation_create(request, current_user.id)
+    invitation = await _lock_admin_invitation(invitation_id, db)
+    if invitation.token_hash.startswith(CANCELLED_TOKEN_PREFIX):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Esta invitación fue cancelada")
     if invitation.is_used:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Esta invitación ya fue usada")
 
@@ -194,12 +197,12 @@ async def resend_invitation(
     invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=INVITATION_TTL_DAYS)
     await db.commit()
     await db.refresh(invitation)
+    emit("invitation.resend", "success", resource_type="invitations", resource_id=invitation.id)
 
-    settings = get_settings()
-    frontend_origin = settings.ALLOWED_ORIGINS[0] if settings.ALLOWED_ORIGINS else ""
-    invite_url = f"{frontend_origin}/#/invite/{raw_token}"
+    invite_url = build_app_url(f"/#/invite/{raw_token}")
     email_sent = await send_invitation_email(
-        to_email=invitation.email, role=invitation.role, invite_url=invite_url
+        to_email=invitation.email, role=invitation.role,
+        invite_url=invite_url, company_name=_company_name(db),
     )
 
     return InvitationResendResponse(
@@ -209,7 +212,39 @@ async def resend_invitation(
         token=raw_token,
         expires_at=invitation.expires_at,
         email_sent=email_sent,
+        invite_url=invite_url,
     )
+
+
+@router.delete(
+    "/{invitation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Cancelar una invitación pendiente",
+)
+async def cancel_invitation(
+    invitation_id: UUID,
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    invitation = await _lock_admin_invitation(invitation_id, db)
+    if invitation.token_hash.startswith(CANCELLED_TOKEN_PREFIX):
+        return
+    if invitation.is_used:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Esta invitación ya fue usada")
+
+    # Conservar el registro y cerrar la invitación con un valor que ningún token puede producir.
+    invitation.token_hash = f"{CANCELLED_TOKEN_PREFIX}{invitation.id.hex}"
+    invitation.used_at = datetime.now(timezone.utc)
+    await db.commit()
+    emit("invitation.cancel", "success", resource_type="invitations", resource_id=invitation_id)
+
+
+async def _lock_admin_invitation(invitation_id: UUID, db: AsyncSession) -> Invitation:
+    invitation = await db.scalar(select(Invitation).where(Invitation.id == invitation_id)
+                                 .with_for_update().execution_options(populate_existing=True))
+    if invitation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitación no encontrada")
+    return invitation
 
 
 @router.get(
@@ -218,7 +253,8 @@ async def resend_invitation(
     summary="Consultar una invitación",
     description="Sin autenticar: el invitado la usa para ver a qué se está uniendo antes de aceptar.",
 )
-async def get_invitation(token: str, db: AsyncSession = Depends(get_db)) -> InvitationInfo:
+async def get_invitation(token: str, request: Request, db: AsyncSession = Depends(get_db)) -> InvitationInfo:
+    await rate_limit_invitation_token(request, _hash_token(token), accept=False)
     invitation = await _get_invitation_or_404(token, db)
     return InvitationInfo(
         email=invitation.email,
@@ -226,6 +262,8 @@ async def get_invitation(token: str, db: AsyncSession = Depends(get_db)) -> Invi
         expires_at=invitation.expires_at,
         is_expired=invitation.is_expired,
         is_used=invitation.is_used,
+        company_name=_company_name(db),
+        google_sso_enabled=_google_allowed(db),
     )
 
 
@@ -238,9 +276,11 @@ async def get_invitation(token: str, db: AsyncSession = Depends(get_db)) -> Invi
 async def accept_invitation(
     token: str,
     data: InvitationAccept,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    invitation = await _get_invitation_or_404(token, db)
+    await rate_limit_invitation_token(request, _hash_token(token), accept=True)
+    invitation = await _get_invitation_or_404(token, db, lock=True)
 
     if invitation.is_used:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Esta invitación ya fue usada")
@@ -269,17 +309,29 @@ async def accept_invitation(
         role_id=role.id,
         is_active=True,
     )
+    if data.google_id_token is not None:
+        if not _google_allowed(db):
+            raise HTTPException(403, "Acceso con Google deshabilitado para esta empresa")
+        subject, email = await verify_google_credential(data.google_id_token)
+        if email != invitation.email.strip().lower():
+            raise HTTPException(409, "Selecciona en Google el correo que recibió la invitación")
+        new_user.google_subject = subject
     db.add(new_user)
 
+    invitation_id = invitation.id
     invitation.used_at = datetime.now(timezone.utc)
 
     await db.commit()
+    emit("invitation.accept", "success", resource_type="invitations", resource_id=invitation_id)
 
     return {"message": "Cuenta creada correctamente. Ya puedes iniciar sesión."}
 
 
-async def _get_invitation_or_404(token: str, db: AsyncSession) -> Invitation:
-    result = await db.execute(select(Invitation).where(Invitation.token_hash == _hash_token(token)))
+async def _get_invitation_or_404(token: str, db: AsyncSession, *, lock: bool = False) -> Invitation:
+    statement = select(Invitation).where(Invitation.token_hash == _hash_token(token))
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(statement)
     invitation = result.scalar_one_or_none()
     if invitation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitación no encontrada")

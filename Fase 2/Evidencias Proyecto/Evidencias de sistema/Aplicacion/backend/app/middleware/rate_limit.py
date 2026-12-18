@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+from uuid import UUID
 
 from fastapi import HTTPException, Request, status
 
@@ -78,7 +79,7 @@ def _client_ip(request: Request, xff_position: int | None = None) -> str:
 
     raw = request.headers.get("x-forwarded-for", "")
     hops = [h.strip() for h in raw.split(",") if h.strip()]
-    logger.debug("rate_limit xff=%r position=%d", raw, xff_position)
+    logger.debug("rate_limit proxy position=%d", xff_position)
 
     if len(hops) >= xff_position:
         ip = _valid_ip(hops[-xff_position])
@@ -89,8 +90,7 @@ def _client_ip(request: Request, xff_position: int | None = None) -> str:
     # through the expected proxy chain. Fall back to the peer so the limit
     # still applies, and leave a trace to detect misconfiguration.
     logger.warning(
-        "rate_limit: unexpected X-Forwarded-For %r for position %d; using peer",
-        raw[:200], xff_position,
+        "rate_limit: invalid proxy chain for position %d; using peer", xff_position,
     )
     return peer
 
@@ -119,3 +119,24 @@ async def rate_limit_password_reset_request(request: Request, email: str) -> Non
     ip = _client_ip(request)
     await _hit(f"pwreset:ip:{ip}", max_attempts=10, window_seconds=300)
     await _hit(f"pwreset:email:{email.lower().strip()}", max_attempts=3, window_seconds=300)
+
+
+async def rate_limit_invitation_create(request: Request, user_id: object) -> None:
+    """Cada invitación manda un correo: se limita por ADMIN y por IP."""
+    ip = _client_ip(request)
+    await _hit(f"invite:create:user:{user_id}", max_attempts=30, window_seconds=3600)
+    await _hit(f"invite:create:ip:{ip}", max_attempts=60, window_seconds=3600)
+
+
+async def rate_limit_invitation_token(request: Request, token_hash: str, *, accept: bool) -> None:
+    """Consulta y aceptación públicas: frena el barrido de tokens y la fuerza bruta sobre uno."""
+    ip = _client_ip(request)
+    kind = "accept" if accept else "view"
+    await _hit(f"invite:{kind}:ip:{ip}", max_attempts=30, window_seconds=300)
+    if accept:
+        await _hit(f"invite:accept:token:{token_hash[:32]}", max_attempts=10, window_seconds=300)
+
+
+async def rate_limit_mfa(request: Request, user_id: UUID) -> None:
+    await _hit(f"mfa:ip:{_client_ip(request)}", max_attempts=30, window_seconds=300)
+    await _hit(f"mfa:user:{user_id}", max_attempts=8, window_seconds=300)

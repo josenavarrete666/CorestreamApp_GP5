@@ -27,6 +27,16 @@ Color apiColor(Object? value) => value is String && RegExp(r'^#[0-9a-fA-F]{6}$')
 String apiMonogram(Object? value) => value is String && RegExp(r'^[A-Z0-9]{1,3}$').stringMatch(value) == value
     ? value : '';
 
+class MfaChallenge implements Exception {
+  MfaChallenge.fromJson(Map<String, dynamic> json)
+      : id = text(json, 'challenge_id'),
+        setupKey = json['setup_key'] == null ? null : text(json, 'setup_key'),
+        recoveryCode = json['recovery_code'] == null ? null : text(json, 'recovery_code');
+
+  final String id;
+  final String? setupKey, recoveryCode;
+}
+
 class ApiToken {
   ApiToken.fromJson(Object? value) {
     final json = jsonObject(value);
@@ -35,10 +45,28 @@ class ApiToken {
     mustChangePassword = boolean(json, 'must_change_password');
     expiresIn = json['expires_in'] == null ? null : count(json, 'expires_in');
     if (expiresIn == 0) invalid('expires_in');
+    clientId = json.containsKey('client_id') ? clientUuid(json, 'client_id') : null;
   }
   late final String access;
   late final bool mustChangePassword;
   late final int? expiresIn;
+  late final String? clientId;
+}
+
+String clientUuid(Map<String, dynamic> json, String key) {
+  final value = uuid(json, key).toLowerCase();
+  if (value == '00000000-0000-0000-0000-000000000000') invalid(key);
+  return value;
+}
+
+class ApiClientSummary {
+  ApiClientSummary.fromJson(Object? value) {
+    final json = jsonObject(value);
+    id = clientUuid(json, 'id');
+    code = text(json, 'code');
+    name = text(json, 'name');
+  }
+  late final String id, code, name;
 }
 
 class ApiProfile {
@@ -55,15 +83,46 @@ class ApiProfile {
     };
     date(json, 'created_at');
     mustChangePassword = boolean(json, 'must_change_password') || passwordRequired;
+    if (json.containsKey('client_id') || json.containsKey('client')) {
+      clientId = clientUuid(json, 'client_id');
+      client = ApiClientSummary.fromJson(json['client']);
+      if (client!.id != clientId) invalid('client.id');
+    } else {
+      clientId = null;
+      client = null;
+    }
+    // Un perfil legacy no trae plan y no filtra funciones; si viene, debe ser válido.
+    plan = json.containsKey('plan') ? ApiPlan.fromJson(json['plan']) : null;
     if (json['specialty'] != null && json['specialty'] is! String) invalid('specialty');
     final preferences = json['preferences'];
-    user = User(id: id, fullName: text(json, 'full_name'), role: userRole,
+    user = User(id: id, fullName: text(json, 'full_name'), role: userRole, email: email,
         specialty: json['specialty'] as String?, isActive: boolean(json, 'is_active'),
         avatarColor: apiColor(preferences is Map ? preferences['avatar_color'] : null));
   }
   late final String id, email, role;
   late final User user;
   late final bool mustChangePassword;
+  late final String? clientId;
+  late final ApiClientSummary? client;
+  late final ApiPlan? plan;
+}
+
+class ApiPlan {
+  ApiPlan.fromJson(Object? value) {
+    final json = jsonObject(value);
+    code = text(json, 'code');
+    if (!const {'BASIC', 'PROFESSIONAL'}.contains(code)) invalid('plan.code');
+    final list = json['features'];
+    if (list is! List || list.any((e) => e is! String)) invalid('plan.features');
+    features = Set<String>.unmodifiable(list.cast<String>());
+    // TRV-08: plazo de retención de auditoría del plan; ausente en servidores anteriores.
+    final days = json['audit_retention_days'];
+    if (days != null && (days is! int || days < 1)) invalid('plan.audit_retention_days');
+    auditRetentionDays = days as int?;
+  }
+  late final String code;
+  late final Set<String> features;
+  late final int? auditRetentionDays;
 }
 
 class ApiApplication {

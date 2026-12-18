@@ -37,6 +37,7 @@ htmlcov/
 .tools/
 .verification/
 backend/.local/
+/.local/
 /commands.txt
 storage/
 backups/

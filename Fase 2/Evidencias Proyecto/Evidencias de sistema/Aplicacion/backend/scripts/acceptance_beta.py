@@ -19,6 +19,7 @@ from app.models import Application, Base, Epic, Notification, Subtask, Ticket, T
 from app.models.incident import AffectedEnvironment, Incident, IncidentSeverity, IncidentStatus
 from app.models.ticket import TicketPriority, TicketStatus, TicketType
 from app.redis_client import close_redis, init_redis
+from app.scripts.tool_target import require_legacy_database
 from app.services.auth_service import AuthService
 from app.services.notification_service import create_notification, publish_notification
 from scripts.acceptance_stage8 import identifiers, save
@@ -44,6 +45,7 @@ def guard() -> None:
 
 async def run(action: str, run_id: UUID, path: Path, admin_file: Path | None = None) -> dict:
     guard()
+    await require_legacy_database("acceptance_beta")
     extra = beta_identifiers(run_id)
     prefix = f"Verification stage 8 - {run_id}"
     if action == "setup":

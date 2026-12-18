@@ -93,7 +93,8 @@ class ApiEpic {
     final json = jsonObject(value);
     date(json, 'created_at');
     epic = Epic(id: uuid(json, 'id'), projectId: uuid(json, 'application_id'),
-        name: text(json, 'title'), orderIndex: count(json, 'order_index'));
+        name: text(json, 'title'), description: optionalText(json, 'description') ?? '',
+        orderIndex: count(json, 'order_index'));
     final unique = <String, ApiTicket>{};
     for (final raw in jsonList(json['tickets'])) {
       final item = jsonObject(raw);

@@ -2,8 +2,14 @@
 
 Guía para que un integrante del equipo descargue la rama `corestream-mobile` y
 ejecute el proyecto completo en su equipo: backend, app web y app Android con
-push (APP-03/APP-06). La [guía de ejecución](../GUIA_EJECUCION.md) describe la
+push (APP-03/APP-06). La [guía de ejecución](GUIA_EJECUCION.md) describe la
 variante con Docker dentro de Ubuntu/WSL; aquí se usa **Docker Desktop**.
+
+Para adaptar lo pendiente a Docker Desktop y continuar el desarrollo, seguir la
+[guía de continuación](continuacion-equipo-docker-desktop.md).
+Para TRV-07, consultar la [guía de puesta en marcha de auditoría](puesta-en-marcha-auditoria.md).
+Describe secretos, perfil `audit`, Kibana y aceptación que deben integrarse en la
+adaptación Docker Desktop del compañero.
 
 ## 1. Qué trae el repositorio y qué no
 
@@ -115,6 +121,83 @@ Formato de `credenciales-dev.json`: una lista con `nombre`, `rol`, `email` y
 `password` por cuenta, con exactamente una cuenta `ADMIN`. Para cargar los
 datos a mano, ver [carga beta](carga-beta-8bis.md).
 
+### Invitar usuarios por correo
+
+Qué es Mailpit, cómo levantarlo y el guion de la presentación: [correo y Mailpit](correo-mailpit.md).
+
+El ADMIN de cada empresa invita desde la app: pestaña **Equipo → Invitar usuario**, con correo y
+rol. El invitado recibe un enlace (`/#/invite/<token>`, válido 7 días, de un solo uso), elige su
+contraseña y queda en la empresa y con el rol de la invitación. En **Equipo → Invitaciones
+pendientes** el ADMIN puede reenviar.
+
+Sin SMTP configurado la invitación se crea igual: la app avisa que el correo no salió y muestra el
+enlace una sola vez.
+
+**Desarrollo con buzón local (Mailpit).** Añadir al `.env` de la raíz, sin contraseñas:
+
+```
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_STARTTLS=false
+MAIL_FROM=no-responder@corestream.local
+```
+
+Levantar con el perfil `mail` (recrea el backend para leer el `.env`) y leer los correos en
+<http://localhost:8025>:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.trv01.yml --profile audit --profile mail up -d --no-build
+```
+
+**Proveedor real.** En el mismo `.env` (nunca en Git): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+`SMTP_PASSWORD`, `MAIL_FROM` y `SMTP_STARTTLS=true` (587) o `SMTP_USE_SSL=true` (465).
+`PUBLIC_APP_URL` fija el origen de los enlaces; vacío usa el primer `ALLOWED_ORIGINS`. Configurar
+siempre en el `.env` de la raíz: una variable SMTP vacía en el contenedor anula un `backend/.env`.
+
+### Demo local con Google y correo real
+
+Esta configuración se hace una vez por PC sobre una copia multiempresa ya operativa.
+Google Authenticator y el registro de 2FA en Kibana funcionan con la instalación local.
+El acceso federado usa Firebase Authentication y el envío real necesita un remitente SMTP.
+
+1. Consigue del equipo el archivo `firebase-web.json` de **CorestreamAppG5**.
+   Se puede usar directamente la copia de `.local/firebase-web.json` del PC donde ya funciona.
+   También sirve un JSON con los cinco valores públicos de la app web registrados en
+   Firebase, según la [tabla de configuración NEW-08](../docs/autenticacion-new08.md#google).
+   En Firebase debe estar habilitado el proveedor Google y `localhost` debe estar
+   en Authentication → Settings → Authorized domains.
+2. Desde la raíz del repositorio, ejecuta este comando con la ruta al archivo recibido.
+   Cuando lo pida, escribe una [contraseña de aplicación de Google](https://support.google.com/accounts/answer/185833)
+   del remitente de prueba. El valor se guarda en el `.env` local y queda fuera de Git.
+   El remitente predeterminado es `democorestream@gmail.com`. Para usar otro remitente
+   Gmail autorizado, indica `-Remitente`. Omite `-CorreoGmail` si solo quieres preparar Google
+   y conservar el correo configurado en tu PC.
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/configure-demo-online.ps1 -FirebaseWebConfig "$env:USERPROFILE\Downloads\firebase-web.json" -CorreoGmail
+   ```
+
+3. Con Docker Desktop abierto, recrea el backend usando los mismos archivos y perfiles de tu
+   instalación. Para multiempresa con Kibana, desde la raíz del repositorio:
+
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.trv01.yml --profile audit up -d --no-build --no-deps backend
+   ```
+
+   Espera a que `http://localhost:8001/api/health` indique `"status":"ok"`.
+   Detén la terminal anterior de Flutter con Ctrl+C y vuelve a iniciarla para
+   recompilar con la configuración de Firebase:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-flutter.ps1 -Rebuild
+   ```
+
+4. Entra como ADMIN de tu empresa local, abre **Ajustes → Seguridad de la cuenta**, habilita
+   el acceso con Google y guarda. Invita a una cuenta de prueba que controles y abre el correo en
+   el mismo PC que ejecuta CoreStream. El enlace abre `http://localhost:7358`, incluso cuando
+   Gmail lo entrega de forma real. Marca **Vincular Google al crear mi cuenta** y elige el correo
+   invitado. Al volver al inicio de sesión puedes probar **Continuar con Google**.
+
 ## 6. Firebase (push en Android)
 
 El proyecto Firebase ya existe: **`corestreamappg5`**, con la app Android
@@ -221,4 +304,4 @@ docker compose exec -T backend pytest tests/integration -q
 ```
 
 Las pruebas nunca usan la credencial real de Firebase. Contratos de la API en
-[contratos API](contratos-api.md) y estado del proyecto en [estado actual](estado-actual.md).
+[contratos API](../docs/contratos-api.md) y estado del proyecto en [estado actual](../docs/estado-actual.md).

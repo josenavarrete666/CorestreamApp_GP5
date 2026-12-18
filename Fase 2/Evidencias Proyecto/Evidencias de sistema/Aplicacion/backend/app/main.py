@@ -9,9 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.audit import audit_health, configure_audit, emit, system_context
 from app.config import get_settings
 from app.database import dispose_engine, get_session_maker
 from app.logging_config import configure_logging
+from app.middleware.audit import AuditMiddleware
 from app.middleware.request_id import RequestIDMiddleware, get_request_id
 from app.redis_client import close_redis, get_redis, init_redis
 
@@ -37,6 +39,9 @@ from app.routers import (
     websocket,
 )
 from app.services.push_service import drain_pending_push
+from app.tenancy import ensure_legacy_mappers
+
+ensure_legacy_mappers()
 
 logger = logging.getLogger("corestream")
 
@@ -62,6 +67,9 @@ async def lifespan(app: FastAPI):
     """
     # Evento de STARTUP - Ejecuta cuando la aplicación inicia
     configure_logging(settings.LOG_LEVEL, settings.GCP_PROJECT_ID)
+    configure_audit(settings.AUDIT_SPOOL_DIR, settings.AUDIT_SIGNING_KEY_FILE, settings.AUDIT_REQUIRED)
+    with system_context("application.start"):
+        emit("application.start", "success", kind="lifecycle")
     logger.info("Iniciando aplicación CoreStream...")
 
     try:
@@ -99,6 +107,8 @@ async def lifespan(app: FastAPI):
     try:
         # Terminar los push en curso antes de cerrar la base que usan
         await drain_pending_push()
+        with system_context("application.stop"):
+            emit("application.stop", "success", kind="lifecycle")
 
         # Cerrar conexión a Redis
         await close_redis()
@@ -130,11 +140,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# request_id primero: los middlewares se ejecutan en orden inverso al de
-# registro para la fase de request, así que registrarlo antes que CORS
-# asegura que el id ya existe para cualquier log emitido más adentro.
-app.add_middleware(RequestIDMiddleware)
-
 # Configurar CORS (Cross-Origin Resource Sharing)
 # Permite solicitudes desde el frontend en localhost:5173
 app.add_middleware(
@@ -145,6 +150,10 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],
 )
+# Orden de entrada: RequestID -> Audit -> CORS -> router. También se auditan
+# preflight y rechazos CORS; el middleware ASGI ve el actor resuelto dentro.
+app.add_middleware(AuditMiddleware)
+app.add_middleware(RequestIDMiddleware)
 
 
 # Incluir routers con prefijos de API
@@ -199,6 +208,9 @@ async def health_check() -> JSONResponse:
 
     checks: dict[str, str] = {}
     ok = True
+    if settings.AUDIT_SPOOL_DIR:
+        checks["audit"] = audit_health()
+        ok = checks["audit"] == "ok"
 
     try:
         async with get_session_maker()() as db:
@@ -260,12 +272,14 @@ async def general_exception_handler(request, exc):
     imprime por su cuenta; nuestro propio logging no ayudaba a diagnosticar.
     """
     logger.error(
-        "Error no manejado en %s %s", request.method, request.url,
+        "Error no manejado en %s %s", request.method,
+        getattr(request.scope.get("route"), "path", "unmatched"),
         exc_info=exc,
     )
 
     return JSONResponse(
         status_code=500,
+        headers={"X-Request-ID": get_request_id() or "unknown"},
         content={
             "detail": "Error interno del servidor",
             "error": "Se ha producido un error inesperado.",

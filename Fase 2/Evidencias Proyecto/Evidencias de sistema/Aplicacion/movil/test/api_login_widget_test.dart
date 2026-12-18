@@ -10,13 +10,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_test_support.dart';
 
 void main() {
-  Future<FakeAdapter> mount(WidgetTester tester, {bool invalid = false, bool mandatory = false}) async {
+  Future<FakeAdapter> mount(WidgetTester tester, {bool invalid = false, bool mandatory = false, bool mfa = false}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final platform = FakePlatform(csrf: null);
     final adapter = FakeAdapter((r) {
       if (r.path.endsWith('/login')) {
         if (invalid) return response({'detail': 'Email o contraseña incorrectos'}, 401);
+        if (mfa) return response({'challenge_id': 'synthetic-challenge'}, 202);
+        platform.csrf = 'csrf';
+        return response(token());
+      }
+      if (r.path.endsWith('/mfa/verify')) {
         platform.csrf = 'csrf';
         return response(token());
       }
@@ -102,5 +107,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('new_password')), findsOneWidget);
     expect(find.text('Aplicaciones'), findsNothing);
+  });
+  testWidgets('solicita segundo factor antes de abrir la sesión', (tester) async {
+    final adapter = await mount(tester, mfa: true);
+    await tester.enterText(find.byKey(const Key('login_email')), 'developer@example.com');
+    await tester.enterText(find.byKey(const Key('login_password')), 'password');
+    await tester.tap(find.byKey(const Key('login_submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('login_password')), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(adapter.requests.any((r) => r.path.endsWith('/me')), isFalse);
+    await tester.enterText(find.byKey(const Key('mfa_code')), '123456');
+    await tester.tap(find.byKey(const Key('mfa_submit')));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(adapter.requests.any((r) => r.path.endsWith('/mfa/verify')), isTrue);
   });
 }

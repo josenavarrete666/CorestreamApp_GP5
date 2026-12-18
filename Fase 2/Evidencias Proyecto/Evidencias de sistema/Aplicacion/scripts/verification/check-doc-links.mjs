@@ -6,7 +6,7 @@ import {projectRoot} from './paths.mjs';
 const args = process.argv.slice(2);
 assert(args.length === 0 || (args.length === 2 && args[0] === '--root'), 'Usage: check-doc-links.mjs [--root <project>]');
 const root = args.length ? path.resolve(args[1]) : projectRoot;
-const files = ['README.md', 'GUIA_EJECUCION.md', 'TODO_SETUP.md', 'movil/README.md'];
+const files = ['AGENTS.md', 'README.md', 'movil/README.md'];
 async function collect(directory) {
   for (const entry of await readdir(path.join(root, directory), {withFileTypes:true})) {
     const relative = path.join(directory, entry.name);
@@ -15,6 +15,7 @@ async function collect(directory) {
   }
 }
 await collect('docs');
+await collect('guides');
 await collect('scripts');
 let links = 0;
 const missing = [];

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../data/api_repository.dart';
 import '../models/models.dart';
 import '../providers.dart';
 import 'widgets.dart';
@@ -307,63 +308,143 @@ Future<void> showRedirectSheet(BuildContext context, WidgetRef ref, Ticket ticke
 
 // --------------------------------------------------------------- nuevo ticket
 
-Future<void> showNewTicketSheet(BuildContext context, WidgetRef ref, {required Epic epic}) {
-  final s = ref.read(stringsProvider);
-  final controller = TextEditingController();
-  var priority = TicketPriority.medium;
-  String? picked;
-  String? error;
-  return showCsSheet(
-    context,
-    StatefulBuilder(
-      builder: (ctx, setState) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SheetTitle(s('new_ticket'), subtitle: '${epic.name} — ${s('nt_sub')}'),
-          TextField(
-            controller: controller,
-            autofocus: true,
-            maxLength: ref.read(apiModeProvider) ? 255 : 120,
-            decoration: InputDecoration(labelText: s('nt_title'), errorText: error),
+Future<void> showNewTicketSheet(BuildContext context, WidgetRef ref, {required Epic epic}) =>
+    showCsSheet<void>(context, _TicketForm(epic: epic));
+
+Future<void> showEditTicketSheet(BuildContext context, {required Epic epic, required Ticket ticket}) =>
+    showCsSheet<void>(context, _TicketForm(epic: epic, ticket: ticket));
+
+class _TicketForm extends ConsumerStatefulWidget {
+  const _TicketForm({required this.epic, this.ticket});
+
+  final Epic epic;
+  final Ticket? ticket;
+
+  @override
+  ConsumerState<_TicketForm> createState() => _TicketFormState();
+}
+
+class _TicketFormState extends ConsumerState<_TicketForm> {
+  final _form = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.ticket?.title);
+  late final _description = TextEditingController(text: widget.ticket?.description);
+  final _estimate = TextEditingController();
+  late TicketPriority _priority = widget.ticket?.priority ?? TicketPriority.medium;
+  DateTime? _dueDate;
+  String? _assignee;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    _estimate.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final repo = ref.read(repositoryProvider);
+    final ticket = widget.ticket;
+    final description = _description.text.trim();
+    final minutes = int.tryParse(_estimate.text.trim());
+    if (repo is ApiRepository && ticket != null) {
+      await repo.updateTicket(ticket.id, title: _title.text.trim(),
+          description: description, priority: _priority);
+    } else if (repo is ApiRepository && (description.isNotEmpty || _dueDate != null || minutes != null)) {
+      await repo.createTicketWithDetails(
+        epicId: widget.epic.id, title: _title.text, priority: _priority, assigneeId: _assignee,
+        description: description.isEmpty ? null : description,
+        dueDate: _dueDate, estimatedSeconds: minutes == null ? null : minutes * 60,
+      );
+    } else {
+      await repo.createTicket(epicId: widget.epic.id, title: _title.text.trim(),
+          priority: _priority, assigneeId: _assignee);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context, initialDate: _dueDate ?? now,
+      firstDate: DateUtils.dateOnly(now), lastDate: DateTime(now.year + 5, 12, 31),
+    );
+    if (mounted && day != null) setState(() => _dueDate = DateTime(day.year, day.month, day.day, 23, 59, 59));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(stringsProvider);
+    final api = ref.watch(apiModeProvider);
+    final editing = widget.ticket != null;
+    final due = _dueDate;
+    return Form(
+      key: _form,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SheetTitle(s(editing ? 'ticket_edit' : 'new_ticket'), subtitle: widget.epic.name),
+        TextFormField(
+          controller: _title, autofocus: true, maxLength: api ? 255 : 120,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(labelText: s('nt_title')),
+          validator: (value) => (value?.trim().length ?? 0) < (api ? 1 : 5) ? s('nt_short') : null,
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<TicketPriority>(
+          initialValue: _priority,
+          decoration: InputDecoration(labelText: s('priority')),
+          items: [
+            for (final p in TicketPriority.values)
+              DropdownMenuItem(value: p, child: Text(s('p_${p.wire}'))),
+          ],
+          onChanged: (value) => setState(() => _priority = value ?? TicketPriority.medium),
+        ),
+        if (!editing)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(s('assignee')),
+            subtitle: Text(ref.watch(repositoryProvider).userById(_assignee)?.fullName ?? s('unassigned')),
+            children: [UserPicker(selected: _assignee, onSelect: (id) =>
+                setState(() => _assignee = _assignee == id ? null : id))],
           ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<TicketPriority>(
-            initialValue: priority,
-            decoration: InputDecoration(labelText: s('priority')),
-            items: [
-              for (final p in TicketPriority.values)
-                DropdownMenuItem(value: p, child: Text(s('p_${p.wire}'))),
+        if (api)
+          ExpansionTile(
+            initiallyExpanded: editing,
+            maintainState: true,
+            tilePadding: EdgeInsets.zero,
+            title: Text(s('ticket_more_details')),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _description, minLines: 2, maxLines: 4, maxLength: 10000,
+                decoration: InputDecoration(labelText: s('description')),
+              ),
+              if (!editing) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event_outlined),
+                  title: Text(s('due')),
+                  subtitle: due == null ? null : Text(MaterialLocalizations.of(context).formatMediumDate(due)),
+                  trailing: due == null ? null : IconButton(
+                    tooltip: s('clear_date'), icon: const Icon(Icons.clear),
+                    onPressed: () => setState(() => _dueDate = null),
+                  ),
+                  onTap: _pickDate,
+                ),
+                TextFormField(
+                  controller: _estimate, keyboardType: TextInputType.number, maxLength: 7,
+                  decoration: InputDecoration(labelText: s('estimate_minutes')),
+                  validator: (value) {
+                    final text = value?.trim() ?? '';
+                    final number = int.tryParse(text);
+                    return text.isNotEmpty && (number == null || number < 0) ? s('invalid_minutes') : null;
+                  },
+                ),
+              ],
             ],
-            onChanged: (v) => setState(() => priority = v ?? TicketPriority.medium),
           ),
-          const SizedBox(height: 12),
-          Text('${s('assignee')} (${s('optional')})',
-              style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: cs(ctx).mut)),
-          const SizedBox(height: 4),
-          UserPicker(selected: picked, onSelect: (id) => setState(() => picked = picked == id ? null : id)),
-          const SizedBox(height: 12),
-          CsMutationButton(
-            icon: Icons.add,
-            child: Text(s('save')),
-            onPressed: () async {
-              final title = controller.text.trim();
-              if (title.length < (ref.read(apiModeProvider) ? 1 : 5)) {
-                setState(() => error = s('nt_short'));
-                return;
-              }
-              await ref.read(repositoryProvider).createTicket(
-                    epicId: epic.id,
-                    title: title,
-                    priority: priority,
-                    assigneeId: picked,
-                  );
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
+        const SizedBox(height: 12),
+        CsMutationButton(icon: editing ? Icons.check : Icons.add, onPressed: _save, child: Text(s('save'))),
+      ]),
+    );
+  }
 }

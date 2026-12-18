@@ -53,6 +53,29 @@ void main() {
     expect(received.last['type'], 'activity');
     expect(received.where((m) => m['type'] == 'activity').length, 1);
   });
+  for (final code in [4401, 4403]) {
+    test('cierre $code de contexto no reconecta y reconsulta por HTTP', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var handshakes = 0;
+      server.listen((request) async {
+        handshakes++;
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.add(jsonEncode({'type': 'connected'}));
+        await socket.close(code);
+      });
+      final adapter = FakeAdapter((r) => r.path.endsWith('/login') ? response(token()) : response({'ticket': 'one-use'}));
+      final client = ApiClient('http://127.0.0.1:${server.port}', dio: Dio()..httpClientAdapter = adapter, platform: FakePlatform());
+      await client.login('developer@example.com', 'password');
+      var changes = 0;
+      final service = ApiWebSocketService(client, userId, onChange: () => changes++, onNotification: (_) {});
+      addTearDown(() async { service.dispose(); client.dispose(); await server.close(force: true); });
+      service.start();
+      await until(() => service.status == WsStatus.failed);
+      expect(changes, 2); // connected + reconsulta por el cierre.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(handshakes, 1);
+    });
+  }
   test('reconexión obtiene ticket nuevo; cierre 4000 espera interacción', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[];

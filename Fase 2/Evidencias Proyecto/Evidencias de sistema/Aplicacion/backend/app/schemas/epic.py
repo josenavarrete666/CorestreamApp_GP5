@@ -24,7 +24,7 @@ class EpicCreate(BaseModel):
     Una épica agrupa múltiples tickets relacionados por un objetivo común.
     """
     title: str = Field(..., max_length=255)
-    description: Optional[str] = Field(None, max_length=10_000)
+    description: Optional[str] = Field(None, max_length=2_000)
     application_id: UUID
     due_date: Optional[datetime] = None
     team_id: Optional[UUID] = None
@@ -52,7 +52,7 @@ class EpicUpdate(BaseModel):
     NOTA: application_id no se permite modificar para mantener integridad referencial.
     """
     title: Optional[str] = Field(None, max_length=255)
-    description: Optional[str] = Field(None, max_length=10_000)
+    description: Optional[str] = Field(None, max_length=2_000)
     order_index: Optional[int] = None
     due_date: Optional[datetime] = None
     is_collapsed: Optional[bool] = None

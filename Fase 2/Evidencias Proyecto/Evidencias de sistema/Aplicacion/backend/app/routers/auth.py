@@ -26,9 +26,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit import emit, mark_partial, set_actor
 from app.config import get_settings
 from app.database import get_db
 from app.middleware.auth import get_access_token_payload, get_current_user
+from app.middleware.auth_cookies import BUSINESS_COOKIES
 from app.middleware.rate_limit import rate_limit_login, rate_limit_password_reset_request
 from app.models import PasswordResetToken, Role, User
 from app.redis_client import create_ws_ticket, revoke_jti
@@ -46,7 +48,7 @@ from app.schemas import (
 from app.schemas.user import PasswordChange
 from app.services.auth_service import AuthService
 from app.services.device_service import deactivate_device
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import build_app_url, send_password_reset_email
 
 logger = logging.getLogger(__name__)
 
@@ -84,34 +86,11 @@ def _cookie_secure() -> bool:
 
 
 def _set_auth_cookies(response: Response, *, refresh_token: str, csrf_token: str) -> None:
-    secure = _cookie_secure()
-    max_age = get_settings().REFRESH_TOKEN_EXPIRE_DAYS * 86_400
-
-    response.set_cookie(
-        key=REFRESH_COOKIE_NAME,
-        value=refresh_token,
-        max_age=max_age,
-        path=_REFRESH_COOKIE_PATH,
-        httponly=True,
-        secure=secure,
-        samesite="strict",
-    )
-    # csrf_token NO es httponly: el frontend debe poder leerlo para mandarlo
-    # de vuelta como cabecera (patrón de doble envío).
-    response.set_cookie(
-        key=CSRF_COOKIE_NAME,
-        value=csrf_token,
-        max_age=max_age,
-        path=_CSRF_COOKIE_PATH,
-        httponly=False,
-        secure=secure,
-        samesite="strict",
-    )
+    BUSINESS_COOKIES.set(response, refresh_token, csrf_token)
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(REFRESH_COOKIE_NAME, path=_REFRESH_COOKIE_PATH)
-    response.delete_cookie(CSRF_COOKIE_NAME, path=_CSRF_COOKIE_PATH)
+    BUSINESS_COOKIES.clear(response)
 
 
 def _verify_csrf(request: Request) -> None:
@@ -124,14 +103,7 @@ def _verify_csrf(request: Request) -> None:
     leer ni adjuntar por su cuenta — la cookie ahí solo decide QUÉ refresh
     token revocar, no autoriza nada por sí sola.
     """
-    cookie_value = request.cookies.get(CSRF_COOKIE_NAME)
-    header_value = request.headers.get(CSRF_HEADER_NAME)
-
-    if not cookie_value or not header_value or not secrets.compare_digest(cookie_value, header_value):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Token CSRF inválido o ausente",
-        )
+    BUSINESS_COOKIES.verify_csrf(request)
 
 
 def _remaining_seconds(exp: int) -> int:
@@ -198,13 +170,14 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    role_name = user.role.name if user.role else "DEVELOPER"
+    set_actor(user.id, user.role.name if user.role else None, "password")
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cuenta desactivada",
         )
 
-    role_name = user.role.name if user.role else "DEVELOPER"
     access_token = AuthService.create_access_token(user, role_name=role_name)
     refresh_token = AuthService.create_refresh_token(user)
     csrf_token = secrets.token_urlsafe(32)
@@ -267,6 +240,8 @@ async def refresh_token_endpoint(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    set_actor(token_data.sub, token_data.role, "refresh_token")
+
     result = await db.execute(
         select(User, Role.name).join(Role, User.role_id == Role.id).where(User.id == token_data.sub)
     )
@@ -275,9 +250,12 @@ async def refresh_token_endpoint(
 
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario no encontrado")
+    set_actor(user.id, role_name, "resolved_user")
 
     # Revocar el refresh token consumido antes de emitir el siguiente.
     await revoke_jti(token_data.jti, _remaining_seconds(token_data.exp))
+    emit("auth.refresh_revoke", "success", resource_type="users", resource_id=user.id,
+         refresh_revoked=True)
 
     new_access_token = AuthService.create_access_token(user, role_name=role_name)
 
@@ -321,6 +299,8 @@ async def logout(
     revocación y no puede hacer fallar el cierre: la sesión ya quedó cerrada.
     """
     await revoke_jti(token_data.jti, _remaining_seconds(token_data.exp))
+    emit("auth.access_revoke", "success", resource_type="users", resource_id=token_data.sub,
+         access_revoked=True)
 
     cookie_token = request.cookies.get(REFRESH_COOKIE_NAME)
     raw_refresh = cookie_token or (body.refresh_token if body else None)
@@ -328,6 +308,8 @@ async def logout(
         refresh_payload = await AuthService.verify_refresh_token(raw_refresh)
         if refresh_payload:
             await revoke_jti(refresh_payload.jti, _remaining_seconds(refresh_payload.exp))
+            emit("auth.refresh_revoke", "success", resource_type="users", resource_id=refresh_payload.sub,
+                 refresh_revoked=True)
 
     device_deactivated = False
     if body and body.fcm_token:
@@ -336,8 +318,14 @@ async def logout(
                 db, user_id=UUID(token_data.sub), token=body.fcm_token
             )
             await db.commit()
+            emit("device.deactivate", "success" if device_deactivated else "skipped",
+                 resource_type="users", resource_id=token_data.sub,
+                 device_deactivated=device_deactivated, persistence="committed")
         except Exception as exc:
             await db.rollback()
+            mark_partial()
+            emit("device.deactivate", "error", resource_type="users", resource_id=token_data.sub,
+                 reason=type(exc).__name__, device_deactivated=False, access_revoked=True)
             logger.error("No se pudo desactivar el dispositivo en el logout: %r", exc)
 
     _clear_auth_cookies(response)
@@ -474,11 +462,9 @@ async def request_password_reset(
         )
         await db.commit()
 
-        settings = get_settings()
-        frontend_origin = settings.ALLOWED_ORIGINS[0] if settings.ALLOWED_ORIGINS else ""
-        reset_url = f"{frontend_origin}/#/reset-password/{raw_token}"
-        await send_password_reset_email(to_email=user.email, reset_url=reset_url)
+        await send_password_reset_email(to_email=user.email, reset_url=build_app_url(f"/#/reset-password/{raw_token}"))
 
+    emit("auth.password_reset_request", "accepted")
     return {"message": "Si el correo existe, se envió un enlace para restablecer la contraseña"}
 
 
@@ -508,6 +494,9 @@ async def confirm_password_reset(
     user = user_result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cuenta no encontrada")
+
+    role_name = (await db.execute(select(Role.name).where(Role.id == user.role_id))).scalar_one_or_none()
+    set_actor(user.id, role_name, "password_reset")
 
     user.hashed_password = AuthService.hash_password(data.new_password)
     user.must_change_password = False

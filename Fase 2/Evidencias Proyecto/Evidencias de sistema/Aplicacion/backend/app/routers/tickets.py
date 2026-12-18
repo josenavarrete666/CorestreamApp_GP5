@@ -36,7 +36,7 @@ from app.models import (
     User,
     UserRole,
 )
-from app.redis_client import TICKETS_UPDATES_CHANNEL, publish_message
+from app.redis_client import TICKETS_UPDATES_CHANNEL, publish_message, tenant_tickets_channel
 from app.schemas.ticket import (
     TicketComplete,
     TicketCreate,
@@ -64,16 +64,19 @@ from app.services.ticket_permissions import (
 )
 from app.services.ticket_state_machine import ticket_state_machine
 from app.services.timer_service import timer_service
+from app.tenancy import tenant_client
 
 # Router para tickets con prefijo y etiqueta
 router = APIRouter(tags=["Tickets"])
 logger = logging.getLogger("corestream.tickets")
 
 
-async def _publish_ticket_status(ticket_id: UUID | str, new_status: str) -> None:
+async def _publish_ticket_status(ticket_id: UUID | str, new_status: str, db: AsyncSession) -> None:
     """Publica cambio de estado al canal general corestream:tickets:updates (fire-and-forget)."""
+    client = tenant_client(db)
+    channel = tenant_tickets_channel(client.id) if client else TICKETS_UPDATES_CHANNEL
     try:
-        await publish_message(TICKETS_UPDATES_CHANNEL, {
+        await publish_message(channel, {
             "type": "TICKET_STATUS_UPDATE",
             "ticket_id": str(ticket_id),
             "new_status": new_status,
@@ -911,7 +914,7 @@ async def start_ticket_work(
         )
 
     # Notificar en tiempo real al Constructor y otros clientes
-    await _publish_ticket_status(ticket_id, "IN_PROGRESS")
+    await _publish_ticket_status(ticket_id, "IN_PROGRESS", db)
 
     # Notificación — commit separado; si falla no revierte el estado
     try:
@@ -1011,7 +1014,7 @@ async def complete_ticket(
         await flush_pending_notifications(db)
 
         # Notificar en tiempo real al Constructor y otros clientes
-        await _publish_ticket_status(ticket_id, "COMPLETED")
+        await _publish_ticket_status(ticket_id, "COMPLETED", db)
 
         result_final = await db.execute(
             select(Ticket)
@@ -1143,7 +1146,7 @@ async def raise_ticket_question(
         await db.rollback()
 
     # Notificar en tiempo real al Constructor y otros clientes
-    await _publish_ticket_status(ticket_id, "BLOCKED_QUESTION")
+    await _publish_ticket_status(ticket_id, "BLOCKED_QUESTION", db)
 
     result_final = await db.execute(
         select(Ticket)
@@ -1217,7 +1220,7 @@ async def resolve_ticket_question(
         await db.commit()
 
         # Notificar en tiempo real al Constructor y otros clientes
-        await _publish_ticket_status(ticket_id, "IN_PROGRESS")
+        await _publish_ticket_status(ticket_id, "IN_PROGRESS", db)
 
         result_final = await db.execute(
             select(Ticket)

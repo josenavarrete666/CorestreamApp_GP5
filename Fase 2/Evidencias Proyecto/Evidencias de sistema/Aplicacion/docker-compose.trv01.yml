@@ -1,0 +1,33 @@
+# Activación multiempresa TRV-01. NO usar antes de seguir guides/despliegue-multiempresa-trv01.md:
+# requiere backup, restore ensayado, empresa inicial confirmada y ventana controlada.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.trv01.yml run --rm migrate
+#   docker compose -f docker-compose.yml -f docker-compose.trv01.yml up
+#
+# Sin este archivo la instalación sigue íntegramente en modo legacy. La empresa
+# inicial se pasa por variables al migrar: la revisión aborta si hay datos y faltan.
+services:
+  migrate:
+    # Mismo código que el backend de este Compose, sin depender de reconstruir la imagen.
+    volumes:
+      - ./backend:/app:ro
+    command:
+      - sh
+      - -c
+      - >-
+        exec alembic -c alembic-trv01.ini
+        -x "initial_client_id=$${TRV01_INITIAL_CLIENT_ID:-}"
+        -x "initial_client_code=$${TRV01_INITIAL_CLIENT_CODE:-}"
+        -x "initial_client_name=$${TRV01_INITIAL_CLIENT_NAME:-}"
+        upgrade head
+    environment:
+      TRV01_INITIAL_CLIENT_ID: ${TRV01_INITIAL_CLIENT_ID:-}
+      TRV01_INITIAL_CLIENT_CODE: ${TRV01_INITIAL_CLIENT_CODE:-}
+      TRV01_INITIAL_CLIENT_NAME: ${TRV01_INITIAL_CLIENT_NAME:-}
+
+  backend:
+    command: ["python", "-m", "uvicorn", "app.multitenant:app", "--host", "0.0.0.0", "--port", "8080", "--reload", "--no-proxy-headers"]
+    environment:
+      TRV01_ACTIVATION: multi
+      # La primera entrada sigue siendo la app empresarial: forma los enlaces de invitación.
+      ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-7358},http://127.0.0.1:${WEB_PORT:-7358},http://localhost:${PLATFORM_WEB_PORT:-7359},http://127.0.0.1:${PLATFORM_WEB_PORT:-7359}

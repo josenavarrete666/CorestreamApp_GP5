@@ -50,13 +50,17 @@ from typing import Optional
 import redis.asyncio as redis
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
+from app.audit import emit, set_actor
 from app.config import get_settings
 from app.database import get_session_maker
 from app.models import User
 from app.redis_client import (
     TICKETS_UPDATES_CHANNEL,
     consume_ws_ticket,
+    tenant_tickets_channel,
+    tenant_user_channel,
     user_notifications_channel,
 )
 
@@ -119,7 +123,8 @@ class ConnectionManager:
         return self.redis_client
 
     async def publish_ticket_event(
-        self, event_type: str, ticket_data: dict, target_user_id: str | None = None
+        self, event_type: str, ticket_data: dict, target_user_id: str | None = None,
+        client_id: object = None,
     ) -> None:
         """
         Publica eventos de tickets para notificaciones en tiempo real.
@@ -139,11 +144,13 @@ class ConnectionManager:
             }
 
             if target_user_id:
-                channel = user_notifications_channel(target_user_id)
+                channel = (tenant_user_channel(client_id, target_user_id) if client_id
+                           else user_notifications_channel(target_user_id))
                 await redis_client.publish(channel, json.dumps(event_data))
                 logger.info("Evento %s publicado para usuario %s", event_type, target_user_id)
 
-            await redis_client.publish(TICKETS_UPDATES_CHANNEL, json.dumps(event_data))
+            updates = tenant_tickets_channel(client_id) if client_id else TICKETS_UPDATES_CHANNEL
+            await redis_client.publish(updates, json.dumps(event_data))
 
         except Exception:
             logger.exception("Error publicando evento %s", event_type)
@@ -152,7 +159,9 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
-async def _forward_redis_messages(pubsub, websocket: WebSocket, user_id: str) -> None:
+async def _forward_redis_messages(
+    pubsub, websocket: WebSocket, user_id: str, updates_channel: str = TICKETS_UPDATES_CHANNEL,
+) -> None:
     """
     Reenvía al cliente los mensajes de los canales suscritos; si no llega
     ninguno en HEARTBEAT_INTERVAL_SECONDS, envía un ping.
@@ -203,10 +212,12 @@ async def _forward_redis_messages(pubsub, websocket: WebSocket, user_id: str) ->
             canal = canal.decode()
 
         await websocket.send_json({
-            "type": "update" if canal == TICKETS_UPDATES_CHANNEL else "notification",
+            "type": "update" if canal == updates_channel else "notification",
             "data": notification_data,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
+        emit("websocket.forward", "accepted", kind="websocket",
+             resource_type="users", resource_id=user_id)
         logger.info("Mensaje WS reenviado a usuario %s (canal %s)", user_id, canal)
 
 
@@ -275,17 +286,21 @@ async def websocket_notifications(
         logger.warning("Ticket inválido o ya usado en conexión WebSocket para usuario %s", user_id)
         return
 
+    set_actor(ticket_user_id, None, "websocket_ticket")
+
     if ticket_user_id != user_id:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Ticket user mismatch")
         logger.warning("Ticket user mismatch: ticket=%s, solicitado=%s", ticket_user_id, user_id)
         return
 
     async with get_session_maker()() as db:
-        result = await db.execute(select(User).where(User.id == user_id))
-        if result.scalar_one_or_none() is None:
+        result = await db.execute(select(User).options(selectinload(User.role)).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Usuario no encontrado")
             logger.warning("Intento de conexión con usuario inexistente: %s", user_id)
             return
+        set_actor(user.id, user.role.name if user.role else None, "resolved_user")
 
     redis_client = await manager.init_redis()
     await manager.connect(websocket, user_id)
@@ -293,6 +308,7 @@ async def websocket_notifications(
     channel = user_notifications_channel(user_id)
     pubsub = redis_client.pubsub()
     await pubsub.subscribe(channel, TICKETS_UPDATES_CHANNEL)
+    emit("websocket.subscribe", "success", kind="websocket", resource_type="users", resource_id=user_id)
 
     await websocket.send_json({
         "type": "connected",

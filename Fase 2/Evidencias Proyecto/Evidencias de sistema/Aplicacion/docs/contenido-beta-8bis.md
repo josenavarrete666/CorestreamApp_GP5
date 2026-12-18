@@ -1,7 +1,7 @@
 # Contenido beta — inventario y correspondencia, 8B.2
 
 Correspondencia definida el **12 de octubre de 2026 (UTC)**. Conserva el contenido
-y las decisiones usadas por la [carga persistente](carga-beta-8bis.md).
+y las decisiones usadas por la [carga persistente](../guides/carga-beta-8bis.md).
 Esta revisión de fuentes es distinta de la aceptación API/SQL y visual posterior,
 cuyos resultados y criterios F01–F15 están en [estado actual](estado-actual.md).
 
@@ -380,7 +380,7 @@ las operaciones posteriores generan sus notificaciones reales.
 ### Valores esperados del conjunto recién preparado
 
 Estos valores definen el seed inicial; no son conteos actualizados de una base en uso.
-La aceptación de la carga inicial está en [carga beta](carga-beta-8bis.md):
+La aceptación de la carga inicial está en [carga beta](../guides/carga-beta-8bis.md):
 
 | Medida | Valor esperado del conjunto beta |
 |---|---|
@@ -405,8 +405,8 @@ a campos, eventos, fechas y relaciones. Las conversiones t2/t7/i3, severidades,
 categorías/comentario de incidencias, timer y avisos sin enlace están identificadas
 para la aceptación. La metadata del selector developer se completó en 8B.4.
 
-La [carga, cuentas y resultados](carga-beta-8bis.md) se verificaron con esta
+La [carga, cuentas y resultados](../guides/carga-beta-8bis.md) se verificaron con esta
 correspondencia. 8-Bis está aceptada con contenido conservado; los cuadros de este
 documento describen la importación y no un restablecimiento de cambios posteriores.
 [Decisiones y evidencia consolidadas](estado-actual.md),
-[ARR-FLUTTER completada](arranque-flutter.md); etapa 9 en pausa.
+[ARR-FLUTTER completada](../guides/arranque-flutter.md); etapa 9 en pausa.

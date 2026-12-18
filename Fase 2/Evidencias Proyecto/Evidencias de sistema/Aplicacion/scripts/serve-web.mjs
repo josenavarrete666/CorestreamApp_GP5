@@ -3,14 +3,15 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root = fileURLToPath(new URL('../movil/build/web/', import.meta.url));
+const root = fileURLToPath(new URL(`../movil/build/${process.env.CS_WEB_BUILD ?? 'web'}/`, import.meta.url));
+const port = Number(process.env.CS_WEB_PORT ?? 7358);
 const mime = {'.html': 'text/html', '.js': 'application/javascript',
   '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf'};
 
 const server = createServer(async (request, response) => {
   try {
-    const url = new URL(request.url ?? '/', 'http://localhost:7358');
+    const url = new URL(request.url ?? '/', `http://localhost:${port}`);
     const file = path.resolve(root, `.${decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)}`);
     if (!file.startsWith(root)) {
       response.writeHead(403);
@@ -25,7 +26,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(404);
     response.end('Not found');
   }
-}).listen(7358, '127.0.0.1', () => console.log('CoreStream Web: http://localhost:7358'));
+}).listen(port, '127.0.0.1', () => console.log(`CoreStream Web: http://localhost:${port}`));
 
 let stopping = false;
 function stop() {

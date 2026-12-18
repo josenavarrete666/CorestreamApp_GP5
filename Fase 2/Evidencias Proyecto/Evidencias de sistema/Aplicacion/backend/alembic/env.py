@@ -2,21 +2,22 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from alembic import context
 from app.config import get_settings
-from app.models import Base
+from app.models import Base  # El paquete registra todos los modelos al importarse.
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Importar modelos para registrar tablas en metadata
-import app.models  # noqa: F401  pylint: disable=unused-import
-
 target_metadata = Base.metadata
+if config.get_main_option("tenancy_candidate") == "true":
+    from app.tenancy_schema import build_tenancy_metadata
+
+    target_metadata = build_tenancy_metadata()
 
 
 def get_url() -> str:

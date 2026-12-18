@@ -21,6 +21,13 @@ from .base import Base, BaseEntity
 class User(Base, BaseEntity):
     __tablename__ = "users"
 
+    if TYPE_CHECKING:
+        # Columnas agregadas al mapper solo en el modo multiempresa.
+        mfa_secret: str | None
+        mfa_last_counter: int | None
+        mfa_recovery_hash: str | None
+        google_subject: str | None
+
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)

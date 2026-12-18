@@ -9,23 +9,37 @@ Esta carpeta es la raíz del repositorio. Para ejecutar la aplicación no se
 necesitan las carpetas hermanas `corestream/` ni `Documentacion/`; la procedencia
 y decisiones se resumen en [estado actual](docs/estado-actual.md).
 
+**Para arrancar el proyecto, empieza por [guides/](guides/README.md)**: ahí están, en orden,
+todas las guías de instalación, arranque, operación y pruebas.
+
 ## Estado del desarrollo
 
 **Base funcional completada:** login real → Inicio/Mi trabajo,
 proyectos/tableros/tickets, incidencias, Equipo, campana/avisos y Ajustes reales.
 Etapas 1–8, 8-Bis y ARR-FLUTTER cerradas: operaciones/persistencia con tres roles,
 contenido beta, identidad, login, pantallas e interacción aceptados en Edge.
-Última regresión registrada (13-10-2026): **79 Flutter + 2 omitidas**, 1 live
+Regresión histórica de esa base (13-10-2026): **79 Flutter + 2 omitidas**, 1 live
 adicional, analyze/build correctos; **24 combinaciones/176 capturas nuevas**.
 Los resultados anteriores y la evidencia reutilizada tienen su alcance y fecha
 en [estado actual](docs/estado-actual.md), junto con los ocho xfail heredados.
 
 **Desarrollo en curso: requisitos de Equipo 1 y Android.** Etapa 9 en curso
-con APP-03 y APP-06 (dispositivos, push FCM y app Android). Alcance y tareas en
-[TODO_SETUP](TODO_SETUP.md); contratos de la base en [matriz beta/API](docs/matriz-beta-api.md).
-Para recorrer datos locales: [carga y cuentas beta](docs/carga-beta-8bis.md).
+con APP-03 y APP-06 (dispositivos, push FCM y app Android), aceptados en dispositivo,
+y **TRV-07 autorizado e implementado para el perfil local de auditoría**.
+Contrato, matriz, operación y límites: [auditoría TRV-07](docs/auditoria-trv07.md).
+**TRV-01 implementado y verificado en entornos efímeros (TRV-01.1 a .6)**. Regresión, aceptación
+API/Edge y [guía de despliegue](guides/despliegue-multiempresa-trv01.md) listas;
+[aceptación Android](guides/aceptacion-android-trv01.md) con FCM real completada sobre el ensayo. Sin `TRV01_ACTIVATION=multi` en `.env`, una instalación sigue en legacy hasta migrarla.
+Ensayos y activación opt-in:
+[migración multiempresa](docs/migracion-multiempresa-trv01.md) y
+[contexto/sesión candidatos](docs/contexto-multiempresa-trv01.md) y
+[dominios HTTP candidatos](docs/dominios-http-multiempresa-trv01.md). Decisiones y aceptación:
+[multiempresa TRV-01](docs/multiempresa-trv01.md).
+Alcance y tareas en
+[TODO_SETUP](guides/TODO_SETUP.md); contratos de la base en [matriz beta/API](docs/matriz-beta-api.md).
+Para recorrer datos locales: [carga y cuentas beta](guides/carga-beta-8bis.md).
 **Para levantar el proyecto en otro equipo** (Docker Desktop, Firebase y
-teléfono Android): [puesta en marcha para el equipo](docs/puesta-en-marcha-equipo.md).
+teléfono Android): [puesta en marcha para el equipo](guides/puesta-en-marcha-equipo.md).
 Lo hecho, lo pendiente y lo que hay que saber para seguir codificando:
 [traspaso para el agente](docs/traspaso-agente.md).
 
@@ -40,15 +54,14 @@ CoreStream: los servicios de `systemd` por sí solos no mantienen WSL activo.
 corestream-docker/
 ├── movil/               Código Flutter, pruebas, web, pubspec y lockfile
 ├── backend/             FastAPI, Alembic, SQL, Dockerfile, scripts y pruebas
-├── docs/                Guías, contratos, requisitos y estado consolidado
+├── guides/               Guías de uso: instalación, arranque, operación y pruebas
+├── docs/                Diseño, contratos, requisitos y estado consolidado
 ├── scripts/             Configuración local, arranque y servidor web
 │   └── verification/    Comprobadores y automatizaciones versionables
-├── docker-compose.yml   PostgreSQL, Redis, migraciones y API
+├── docker-compose.yml   PostgreSQL, Redis, API y perfil opcional audit
 ├── .env.example
 ├── .gitignore
-├── .gitattributes
-├── GUIA_EJECUCION.md
-└── TODO_SETUP.md
+└── .gitattributes
 ```
 
 Código, pruebas, migraciones, plantillas y documentación se versionan.
@@ -70,7 +83,8 @@ en cada instalación. Política y pasos para subir este proyecto:
 Instalación de herramientas: [WSL](https://learn.microsoft.com/windows/wsl/install),
 [Docker Engine en Ubuntu](https://docs.docker.com/engine/install/ubuntu/) y
 [Flutter](https://docs.flutter.dev/get-started/install).
-Android se genera y valida en la etapa 10.
+La plataforma Android ya está generada; configuración privada y ejecución en
+teléfono se describen en la [guía del equipo](guides/puesta-en-marcha-equipo.md).
 
 ## Servicios y puertos
 
@@ -80,6 +94,9 @@ Android se genera y valida en la etapa 10.
 | Redis 7 | `127.0.0.1:6380` | `redis:6379` |
 | FastAPI | `http://localhost:8001` | `backend:8080` |
 | Flutter Web | `http://localhost:7358` | Se ejecuta en Windows |
+| Elasticsearch, perfil audit | `127.0.0.1:9201`, autenticado | `audit-search:9200` |
+| Kibana, perfil audit | `http://localhost:5601`, solo lectura | `audit-console:5601` |
+| Mailpit, perfil mail | `http://localhost:8025`, buzón de pruebas ([guía](guides/correo-mailpit.md)) | `mailpit:1025` |
 
 Los volúmenes propios de Compose conservan la base, Redis y los documentos
 dentro del almacenamiento de Docker en Ubuntu. El nombre Compose es
@@ -143,7 +160,7 @@ Configura la caché, resuelve dependencias y compila cuando corresponda, sirve
 la web en `http://localhost:7358/` y abre Edge. Mantener la terminal abierta;
 Ctrl+C detiene solo la web. Después de cambiar Dart, detener y volver a ejecutar
 el comando para actualizar el build. Opciones: `-PrepareOnly`, `-Rebuild`,
-`-NoBrowser`, `-ApiUrl`. [Funcionamiento y evidencia](docs/arranque-flutter.md).
+`-NoBrowser`, `-ApiUrl`. [Funcionamiento y evidencia](guides/arranque-flutter.md).
 
 Para la **demo/debug**, desde `corestream-docker/movil/`:
 
@@ -169,7 +186,7 @@ nueva no contiene las cuentas ni los datos de la instalación donde se registró
 la evidencia. Crear el primer ADMIN con el comando siguiente y preparar datos
 con las herramientas de la guía; no hay usuario/password predeterminados. Mantener
 `localhost` en ambas URLs para cookies/CSRF. Preparación de datos y bootstrap:
-[guía de ejecución](GUIA_EJECUCION.md). Contratos y límites de dominios/nativo:
+[guía de ejecución](guides/GUIA_EJECUCION.md). Contratos y límites de dominios/nativo:
 [contratos-api.md](docs/contratos-api.md).
 
 ## Comprobaciones posteriores del backend
@@ -194,6 +211,25 @@ La entrada es oculta y confirmada; alternativamente admite `--password-file`.
 La herramienta rechaza un segundo ADMIN. Si ya existe uno en tu base local,
 conservarlo. Los manifiestos privados de la instalación original no se distribuyen.
 
+## Auditoría local TRV-07
+
+Para incluir el spool firmado, Elasticsearch y Kibana, desde la raíz:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-audit.ps1 -Build
+```
+
+Mantener esa terminal abierta; en inicios posteriores puede omitirse `-Build`.
+La consola usa `audit_reader`, con contraseña privada en `.local/audit/reader-password`.
+El launcher conserva los secretos existentes y no cambia cuentas ni datos beta.
+Desde otra terminal, `node scripts/verification/check-audit.mjs` verifica el flujo
+real, firma y permisos. Preparación, recuperación y garantías precisas en la
+[guía de auditoría](docs/auditoria-trv07.md).
+
+Para el compañero y su agente: [puesta en marcha de auditoría](guides/puesta-en-marcha-auditoria.md),
+con preparación de secretos, secuencia Compose, consulta, pruebas y diagnóstico.
+La adaptación y aceptación del launcher Docker Desktop están a cargo del compañero.
+
 ## Verificar la estructura publicable
 
 Desde la raíz, sin iniciar Docker ni Flutter:
@@ -210,16 +246,21 @@ sintaxis Node. No inicializa Git en esta carpeta ni realiza commits.
 
 ## Documentación
 
-- [Guía para iniciar y detener CoreStream](GUIA_EJECUCION.md).
+- [Guía para iniciar y detener CoreStream](guides/GUIA_EJECUCION.md).
 - [Estado actual, decisiones y evidencia consolidada](docs/estado-actual.md).
-- [Tareas pendientes de Equipo 1 y Android](TODO_SETUP.md).
+- [Tareas pendientes de Equipo 1 y Android](guides/TODO_SETUP.md).
 - [Estructura y publicación en GitHub](docs/publicacion-github.md).
 - [Herramientas de verificación](scripts/verification/README.md).
 - [Arquitectura](docs/arquitectura.md).
+- [Auditoría TRV-07: contrato, cobertura y operación](docs/auditoria-trv07.md).
+- [Auditoría: puesta en marcha y traspaso al equipo](guides/puesta-en-marcha-auditoria.md).
 - [Contratos de API](docs/contratos-api.md).
+- [Guía de usuario para entrar con Google y verificación en dos pasos](guides/usar-new08.md).
+- [Configuración y verificación de 2FA y Google SSO](docs/autenticacion-new08.md).
+- [Pendientes de 2FA, Google y biometría](PENDIENTES.txt).
 - [Matriz de acciones beta/API](docs/matriz-beta-api.md).
 - [Roles y permisos](docs/roles-permisos.md).
-- [Carga beta y cuentas locales](docs/carga-beta-8bis.md).
+- [Carga beta y cuentas locales](guides/carga-beta-8bis.md).
 - [Correspondencia y procedencia del contenido](docs/contenido-beta-8bis.md).
-- [Arranque Flutter](docs/arranque-flutter.md).
+- [Arranque Flutter](guides/arranque-flutter.md).
 - [Requisitos](docs/requerimientos/README.md).

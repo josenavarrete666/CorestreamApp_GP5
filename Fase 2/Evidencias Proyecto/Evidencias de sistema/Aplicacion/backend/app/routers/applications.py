@@ -16,6 +16,7 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit import emit
 from app.database import get_db
 from app.middleware import get_current_user, require_role
 from app.models import Application, Epic, Ticket, TicketStatus, User, UserRole
@@ -348,8 +349,18 @@ async def delete_application(
         )
 
     try:
+        # La cascada de la base borra épicas, tickets, subtareas, documentos y reuniones:
+        # se cuentan antes las épicas y los tickets para auditar el alcance.
+        deleted_epics = (await db.execute(
+            select(func.count(Epic.id)).where(Epic.application_id == app_id)
+        )).scalar_one()
+        deleted_tickets = (await db.execute(
+            select(func.count(Ticket.id)).join(Epic, Ticket.epic_id == Epic.id).where(Epic.application_id == app_id)
+        )).scalar_one()
         await db.execute(sa_delete(Application).where(Application.id == app_id))
         await db.commit()
+        emit("application.delete", "success", resource_type="applications", resource_id=app_id,
+             deleted_epics=deleted_epics, deleted_tickets=deleted_tickets)
 
     except Exception as e:
         await db.rollback()

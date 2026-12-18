@@ -21,7 +21,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.models import Ticket
-from app.redis_client import delete_cached_value, get_cached_value, set_cached_value
+from app.redis_client import (
+    delete_cached_value,
+    get_cached_value,
+    set_cached_value,
+    tenant_timer_key,
+)
+from app.tenancy import tenant_client
+
+
+def _timer_key(ticket_id: UUID, db: AsyncSession) -> str:
+    client = tenant_client(db)
+    return tenant_timer_key(client.id, ticket_id) if client else f"corestream:ticket:{ticket_id}:timer_start"
 
 
 class TimerService:
@@ -95,7 +106,7 @@ class TimerService:
                 )
 
             # Idempotency: use DB column as authoritative source
-            redis_key = f"corestream:ticket:{ticket_id}:timer_start"
+            redis_key = _timer_key(ticket_id, db)
             if db_ticket.timer_started_at is not None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -176,7 +187,7 @@ class TimerService:
             if not db_ticket:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket no encontrado")
 
-            redis_key = f"corestream:ticket:{ticket_id}:timer_start"
+            redis_key = _timer_key(ticket_id, db)
             now = datetime.now(timezone.utc)
             elapsed_seconds = 0
 
@@ -197,7 +208,7 @@ class TimerService:
             # Clear both DB and Redis (router does the final commit)
             db_ticket.timer_started_at = None
             await delete_cached_value(redis_key)
-            
+
             return {
                 'id': str(db_ticket.id),
                 'timer_started_at': None,

@@ -26,11 +26,18 @@ Future<void> openNotification(BuildContext context, WidgetRef ref, AppNotificati
       if (!context.mounted || ref.read(authProvider)?.id != userId) return;
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => TicketDetailScreen(ticketId: notification.ticketId!)));
     } else if (notification.incidentId != null) {
+      // Un aviso antiguo puede apuntar a una función que el plan ya no incluye.
+      if (!ref.read(hasFeatureProvider('incidents'))) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ref.read(stringsProvider)('plan_unavailable'))));
+        return;
+      }
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => IncidentDetailScreen(incidentId: notification.incidentId!)));
     }
   } catch (error) {
     if (context.mounted && !(error is ApiError && error.kind == ApiErrorKind.superseded)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      final message = error is ApiError && error.status == 404
+          ? ref.read(stringsProvider)('notification_gone') : '$error';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 }

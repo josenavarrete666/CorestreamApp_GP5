@@ -33,6 +33,27 @@ def user_notifications_channel(user_id: str) -> str:
     return f"corestream:user:{user_id}:notifications"
 
 
+def _client_prefix(client_id: object) -> str:
+    # El entorno también forma parte del nombre: pub/sub no se aísla por índice.
+    return f"corestream:{get_settings().ENVIRONMENT}:client:{client_id}"
+
+
+def tenant_tickets_channel(client_id: object) -> str:
+    return f"{_client_prefix(client_id)}:tickets:updates"
+
+
+def tenant_user_channel(client_id: object, user_id: object) -> str:
+    return f"{_client_prefix(client_id)}:user:{user_id}:notifications"
+
+
+def tenant_control_channel(client_id: object) -> str:
+    return f"{_client_prefix(client_id)}:control"
+
+
+def tenant_timer_key(client_id: object, ticket_id: object) -> str:
+    return f"{_client_prefix(client_id)}:ticket:{ticket_id}:timer_start"
+
+
 async def get_redis() -> aioredis.Redis:
     """
     Obtiene la instancia de conexión a Redis, inicializándola si es necesario.
@@ -352,3 +373,26 @@ async def consume_ws_ticket(ticket: str) -> Optional[str]:
     if user_id is not None:
         await redis.delete(key)
     return user_id
+
+
+# Ticket empresarial: capacidad atómica y por entorno; empresa/versión nunca
+# provienen del path o query del handshake.
+def _tenant_ws_ticket_key(ticket: str) -> str:
+    return f"corestream:{get_settings().ENVIRONMENT}:ws_ticket:{ticket}"
+
+
+async def create_tenant_ws_ticket(user_id: object, client_id: object, auth_version: int) -> str:
+    import secrets
+
+    redis = await get_redis()
+    ticket = secrets.token_urlsafe(32)
+    value = json.dumps({"user_id": str(user_id), "client_id": str(client_id), "auth_version": auth_version})
+    await redis.set(_tenant_ws_ticket_key(ticket), value, ex=WS_TICKET_TTL_SECONDS)
+    return ticket
+
+
+async def consume_tenant_ws_ticket(ticket: str) -> Optional[dict[str, Any]]:
+    """GETDEL: dos handshakes concurrentes no pueden consumir el mismo ticket."""
+    redis = await get_redis()
+    value = await redis.getdel(_tenant_ws_ticket_key(ticket))
+    return json.loads(value) if value is not None else None

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/api_models.dart';
 import '../providers.dart';
 import '../services/api_websocket_service.dart';
+import 'floating_nav_bar.dart';
 import 'settings_sheet.dart';
 
 class ApiHomeShell extends ConsumerStatefulWidget {
@@ -60,7 +61,7 @@ class _ApiHomeShellState extends ConsumerState<ApiHomeShell> {
           ])),
           Expanded(child: _index == 0 ? _applications() : _notifications()),
         ]),
-        bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (i) => setState(() => _index = i), destinations: [
+        bottomNavigationBar: FloatingNavBar(selectedIndex: _index, onDestinationSelected: (i) => setState(() => _index = i), destinations: [
           NavigationDestination(icon: const Icon(Icons.apps_outlined), label: s('applications')),
           NavigationDestination(icon: const Icon(Icons.notifications_outlined), label: s('notifications')),
         ]),

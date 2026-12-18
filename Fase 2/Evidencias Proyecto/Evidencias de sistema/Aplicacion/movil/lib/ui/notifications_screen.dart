@@ -16,6 +16,7 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _busy = false;
+  bool _onlyUnread = false;
 
   Future<void> _action(Future<void> Function() action) async {
     if (_busy) return;
@@ -39,6 +40,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       appBar: AppBar(
         title: Text(s('notifications')),
         actions: [
+          if (notifs.valueOrNull?.isNotEmpty ?? false)
+            PopupMenuButton<bool>(
+              tooltip: s('notification_filter'),
+              onSelected: (value) => setState(() => _onlyUnread = value),
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(value: false, checked: !_onlyUnread, child: Text(s('all'))),
+                CheckedPopupMenuItem(value: true, checked: _onlyUnread, child: Text(s('notification_only_unread'))),
+              ],
+            ),
           if ((notifs.valueOrNull ?? const []).any((n) => !n.read))
             TextButton(
               onPressed: _busy ? null : () => _action(ref.read(repositoryProvider).markAllNotificationsRead),
@@ -49,17 +59,23 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       ),
       body: AsyncView<List<AppNotification>>(
         value: notifs,
+        keepData: true,
         builder: (list) {
           if (list.isEmpty) {
             return EmptyState(s('no_notifs'), icon: Icons.notifications_none);
           }
+          final visible = _onlyUnread ? list.where((n) => !n.read).toList() : list;
+          if (visible.isEmpty) return EmptyState(s('no_unread'), icon: Icons.done_all);
           return ListView.separated(
+            key: const PageStorageKey('notification_list'),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: list.length,
+            itemCount: visible.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (_, i) {
-              final n = list[i];
-              return CsCard(
+              final n = visible[i];
+              return Semantics(
+                label: s(n.read ? 'notification_read' : 'notification_unread'),
+                child: CsCard(
                 onTap: _busy ? null : () => _open(context, ref, n),
                 padding: const EdgeInsets.all(13),
                 child: Row(
@@ -93,6 +109,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                             BoxDecoration(color: c.acc, shape: BoxShape.circle),
                       ),
                   ],
+                ),
                 ),
               );
             },

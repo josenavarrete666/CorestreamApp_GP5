@@ -22,8 +22,10 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from copy import copy
 from datetime import datetime, timezone
 
+from app.log_safety import redact, safe_exception
 from app.middleware.request_id import get_request_id, get_trace
 
 
@@ -33,9 +35,19 @@ class JSONFormatter(logging.Formatter):
         self.project_id = project_id
 
     def format(self, record: logging.LogRecord) -> str:
-        message = record.getMessage()
+        safe_record = copy(record)
+        if record.name == "uvicorn.access":
+            # El path puede contener tokens de invitación/upload y query de WS.
+            safe_record.msg = "HTTP access (see correlated audit event)"
+            safe_record.args = None
+        elif isinstance(record.args, tuple):
+            safe_record.args = tuple(
+                type(arg).__name__ if isinstance(arg, BaseException) else arg
+                for arg in record.args
+            )
+        message = redact(safe_record.getMessage())
         if record.exc_info:
-            message = f"{message}\n{self.formatException(record.exc_info)}"
+            message = f"{message}\n{safe_exception(record.exc_info[0], record.exc_info[2])}"
 
         payload: dict[str, object] = {
             "time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
@@ -43,6 +55,10 @@ class JSONFormatter(logging.Formatter):
             "message": message,
             "logger": record.name,
         }
+
+        audit_event = getattr(record, "audit_event", None)
+        if isinstance(audit_event, dict):
+            payload["audit"] = audit_event
 
         request_id = get_request_id()
         if request_id:

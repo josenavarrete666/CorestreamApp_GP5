@@ -32,15 +32,17 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from app.database import get_session_maker
 from app.models import Document
+from app.scripts.tool_target import add_client_argument, resolve_target, tool_session
 from app.services.storage import KEY_RE, Storage, get_storage
 
 
-async def migrate(source_dir: Path, storage: Storage, dry_run: bool = False) -> dict[str, int]:
+async def migrate(source_dir: Path, storage: Storage, dry_run: bool = False,
+                  client_code: str | None = None) -> dict[str, int]:
     stats = {"migrados": 0, "ya_migrados": 0, "sin_archivo": 0}
+    client = await resolve_target(client_code)
 
-    async with get_session_maker()() as db:
+    async with tool_session(client, "migrate_documents") as db:
         documents = (await db.execute(select(Document).order_by(Document.created_at))).scalars().all()
 
         for doc in documents:
@@ -54,7 +56,7 @@ async def migrate(source_dir: Path, storage: Storage, dry_run: bool = False) -> 
                 print(f"  FALTA  {doc.id}  {doc.filename!r}  (se esperaba {local.name})")
                 continue
 
-            key = f"documents/{uuid4()}"
+            key = f"clients/{client.id}/documents/{uuid4()}" if client else f"documents/{uuid4()}"
             print(f"  {'(dry) ' if dry_run else ''}SUBE   {doc.id}  {doc.filename!r} -> {key}")
             if not dry_run:
                 await storage.upload_from(str(local), key, doc.mime_type or "application/octet-stream")
@@ -71,12 +73,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Solo muestra qué haría")
+    add_client_argument(parser)
     args = parser.parse_args()
 
     if not args.source_dir.is_dir():
         parser.error(f"No existe el directorio {args.source_dir}")
 
-    stats = asyncio.run(migrate(args.source_dir, get_storage(), args.dry_run))
+    stats = asyncio.run(migrate(args.source_dir, get_storage(), args.dry_run, args.client_code))
     print(
         f"\nMigrados: {stats['migrados']} · ya estaban: {stats['ya_migrados']} · "
         f"sin archivo en origen: {stats['sin_archivo']}"

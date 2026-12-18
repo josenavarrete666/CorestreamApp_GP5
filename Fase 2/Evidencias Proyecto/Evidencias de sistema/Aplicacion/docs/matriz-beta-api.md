@@ -99,5 +99,5 @@ y se documenta aparte del conjunto de aceptación retirado. Nunca publicar clave
 El [estado actual](estado-actual.md) conserva los resultados del recorrido inicial,
 B01–B18 y 8-Bis. Fuentes de contrato: routers/schemas/services actuales y
 [roles/permisos](roles-permisos.md). Preparación/check/cleanup en
-[guía](../GUIA_EJECUCION.md), pendientes en [TODO](../TODO_SETUP.md).
+[guía](../guides/GUIA_EJECUCION.md), pendientes en [TODO](../guides/TODO_SETUP.md).
 Las diferencias estáticas se reproducen por HTTP antes de modificar backend.

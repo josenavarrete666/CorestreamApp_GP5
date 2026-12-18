@@ -13,6 +13,12 @@ flowchart LR
     Domain --> Redis
     Redis --> WS[WebSocket del backend]
     WS --> Flutter
+    API --> Audit[Contexto y eventos seguros]
+    DB -->|hook después de commit| Audit
+    Audit --> Spool[(JSONL Ed25519 y fsync)]
+    Spool --> Collector[Collector con checkpoint]
+    Collector --> Search[(Elasticsearch)]
+    Search --> Console[Kibana de solo lectura]
 ```
 
 Flutter y FastAPI son proyectos independientes dentro del mismo repositorio.
@@ -106,9 +112,9 @@ HTTP cuya metadata se verificó contra OpenAPI durante la integración inicial.
   cancelable; eventos invalidan providers y la reconexión resincroniza por HTTP.
 
 La evidencia de integración, presentación e interacción está consolidada en
-[estado actual](estado-actual.md). El siguiente incremento, aún en pausa, es
-la matriz de requisitos de Equipo 1; cierre global y capacidades nativas
-mantienen sus contratos posteriores.
+[estado actual](estado-actual.md). Etapa 9 activa: APP-03/APP-06 aceptados en Android
+y TRV-07 autorizado con perfil local implementado. Cierre global y otras
+capacidades nativas mantienen sus contratos posteriores.
 
 ## Backend y datos
 
@@ -125,12 +131,26 @@ Las migraciones Alembic se ejecutan en el servicio `migrate` antes de FastAPI.
 La API se publica en Windows en el puerto 8001. Para documentos se utiliza
 `STORAGE_BACKEND=local` en desarrollo y GCS en el despliegue del cliente.
 
+## Auditoría TRV-07
+
+Perfil Compose opcional `audit`: volumen de spool compartido en lectura con el
+collector, checkpoint SQLite, índice Elasticsearch create-only y Kibana read-only.
+La API conserva la clave firmante, sin contraseñas del motor ni conexión a su red.
+Los hooks registran el commit raíz; el contexto HTTP mantiene identidad, recurso,
+status observado y resultados parciales. Las tareas push tienen actor sistema y
+correlación de origen. Contrato, matriz y recuperación: [guía TRV-07](auditoria-trv07.md).
+
+La firma/cadena detecta alteración al verificarse; custodia independiente y
+atomicidad commit→spool no están garantizadas por este perfil local. La guía
+delimita estas propiedades y la retención por plan pendiente.
+
 ## Plataformas Flutter
 
 La aplicación está centralizada en `movil/`, manteniendo el nombre del paquete
 Dart `corestream_mobile`. Se prepara primero `movil/web/` para trabajar en Edge.
-`movil/android/` se genera con Flutter en la etapa final, antes de configurar,
-compilar y validar la entrega Android. No se genera iOS.
+`movil/android/` ya está generado/configurado; la APK debug se compiló e instaló
+en SM-X133 y el usuario aceptó notificación y logout. Almacenamiento protegido,
+biometría y entrega release mantienen su aceptación propia. No se genera iOS.
 
 ## Lecturas optimizadas para móvil
 
@@ -156,9 +176,31 @@ La autorización completa debe considerar:
 4. Rol y permisos sobre el recurso.
 5. Compatibilidad de la acción con el estado de negocio.
 
-Los requisitos de multi-tenancy, feature gating y auditoría ampliada describen
-capacidades objetivo. No deben confundirse con capacidades ya implementadas
-por haber copiado el backend.
+Multi-tenancy, feature gating, retención comercial y custodia externa describen
+capacidades objetivo. La implementación local TRV-07 no añade empresa/planes ni
+debe confundirse con esas garantías por disponer de un motor de consulta.
+
+TRV-01 está autorizado desde el 08-11-2026 y su primer incremento fija el
+[contrato multiempresa](multiempresa-trv01.md): una empresa por cuenta, correo
+único global, contexto resuelto desde credenciales verificadas y sesión de datos
+limitada. El plano administrativo usa identidades/sesiones separadas y un panel
+Flutter Web para empresas/alta inicial del ADMIN, sin lectura de su contenido.
+TRV-01.2 incorpora [modelo físico y migración candidata](migracion-multiempresa-trv01.md)
+verificados en PostgreSQL aislado, en una ubicación Alembic opt-in. Los mappers,
+head y arranque normales conservan legacy hasta adaptar el contexto/escrituras;
+aislamiento de dominios normales, namespaces de canales y panel todavía pendientes.
+TRV-01.3 verifica [principales/auth/sesiones limitadas](contexto-multiempresa-trv01.md)
+en una factory exclusiva de ensayo y proceso separado: ocho operaciones empresariales
+y cuatro de plataforma, audiencias/cookies/CSRF independientes, revocación fail closed
+y contexto Flutter en memoria. La guardia ORM rechaza SQL no adaptado; no es RLS ni
+una activación multiempresa de la API normal. [TRV-01.4](dominios-http-multiempresa-trv01.md)
+reutiliza13 routers de dominio con dependencias limitadas compartidas y prevalidación
+de referencias:97 HTTP candidatos, 166 pruebas A/B. Invitaciones públicas tienen
+capacidad de datos restringida y bloqueo de consumo; épicas usan UPDATE ORM.
+[TRV-01.5/.6](efectos-plataforma-trv01.md) entrega Redis/WS/FCM, documentos y auditoría v2
+con empresa explícita, y añade la API y el panel de plataforma. La activación es opt-in con
+`docker-compose.trv01.yml` y la entrada `app.multitenant:app`, tras la
+[guía de despliegue](../guides/despliegue-multiempresa-trv01.md); `app.main` y Compose base siguen legacy.
 
 El historial de un ticket y el logging JSON existente no equivalen por sí solos
 a un repositorio inmutable de auditoría con retención comercial y exportación.
@@ -176,5 +218,5 @@ de sesión debe implementar su comportamiento y Ajustes debe invocarlo.
 
 Push FCM es distinto de WebSocket. WebSocket entrega eventos durante una conexión
 activa; FCM aporta entrega mediante el sistema operativo cuando la app no mantiene
-esa conexión. En la beta, Firebase está desactivado y las notificaciones demo son
-simuladas.
+esa conexión. La demo sigue simulada. La API usa FCM cuando hay credencial local;
+sin ella queda explícitamente simulado. Aceptación Android en el estado actual.

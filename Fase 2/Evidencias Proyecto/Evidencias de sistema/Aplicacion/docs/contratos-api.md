@@ -10,10 +10,20 @@ Documentos de ejecución:
 - [Estado, decisiones y evidencia](estado-actual.md).
 - [Manifiesto HTTP inicial](contratos-recorrido-inicial.json).
 - [Matriz beta/API](matriz-beta-api.md) y [roles/permisos](roles-permisos.md).
-- [Guía y datos de aceptación](../GUIA_EJECUCION.md).
-- [Tareas pendientes de Equipo 1/Android](../TODO_SETUP.md).
+- [Guía y datos de aceptación](../guides/GUIA_EJECUCION.md).
+- [Tareas pendientes de Equipo 1/Android](../guides/TODO_SETUP.md).
+- [Contrato objetivo de multiempresa y plataforma TRV-01](multiempresa-trv01.md)
+  y [cobertura de declaraciones actuales](trv01-cobertura.json). Claims, auth y errores
+  nuevos están verificados solo en el [candidato TRV-01.3](contexto-multiempresa-trv01.md),
+  con doce operaciones auth; [TRV-01.4](dominios-http-multiempresa-trv01.md) añade85
+  de dominios al mismo candidato: referencias limitadas,404 ajeno/inexistente,
+  422 al asignar empresa,409 de unicidad/integridad sin detalles internos y RBAC
+  existente. La API normal conserva los contratos legacy descritos abajo.
+  [TRV-01.5/.6](efectos-plataforma-trv01.md) añade WS con códigos 4401/4403, conflicto
+  409 `DEVICE_BINDING_CONFLICT`, URLs con empresa y `/api/platform/clients`, solo en la
+  entrada multiempresa.
 
-Estos contratos están implementados para el recorrido inicial y ampliación beta,
+Los contratos del recorrido inicial y ampliación beta están implementados y
 comprobados en Edge en etapa 8. El almacenamiento protegido y aceptación Android
 se acreditan en etapa 10. Los Word conservan los requisitos
 objetivo, incluyendo capacidades que no existen en el backend disponible.
@@ -206,6 +216,7 @@ y detalle útil; credenciales y tokens no se incluyen en mensajes/logs.
 | Resultado | Comportamiento del cliente |
 |---|---|
 | 400 | Error de operación/negocio; mostrar detalle y conservar datos editables |
+| 402 | Multiempresa: `FEATURE_NOT_IN_PLAN`; releer el perfil una vez, sin renovar ni cerrar sesión ([TRV-02](planes-trv02.md)) |
 | 401 | Login inválido o sesión expirada/revocada; aplicar política de sesión, no reintento infinito |
 | 403 | Cuenta desactivada, permiso o CSRF según operación; no renovar por cada denegación de negocio |
 | 404 | Recurso/ruta inexistente; no representarlo como lista vacía satisfactoria |
@@ -298,8 +309,12 @@ Consultar B01–B10 del [estado actual](estado-actual.md) para responsables y pe
 Perfil actual no incluye client_id, empresa activa, planes ni flags. Esas
 capacidades necesitan contrato y autorización transversal en etapa 9. La base
 inicial local no acredita aislamiento multiempresa ni políticas comerciales.
-Eliminar un dispositivo push no revoca una sesión; biometría desbloquea una
-sesión autenticada y no reemplaza al login del servidor.
+Eliminar un dispositivo push no revoca una sesión. NEW-10 desbloquea en Android
+una sesión autenticada. Si Android cerró el proceso, la app recupera el par
+refresh/CSRF cifrado tras verificar la biometría y usa `POST /api/auth/refresh`
+con las cookies y el encabezado CSRF habituales. La app guarda el par rotado
+y verifica el perfil con `GET /api/auth/me` antes de mostrar los datos. El
+respaldo por contraseña sigue el flujo normal, con 2FA cuando corresponda.
 
 La integración está aceptada con evidencia de cliente, servidor y datos,
 consolidada en [estado actual](estado-actual.md). Los requisitos posteriores
@@ -321,6 +336,9 @@ cookies, tokens ni un coordinador alternativo.
   developer no resuelve. Pregunta/resolución 2000, redirección 1000, título 255.
 - Directorio: gestores GET `/api/users/`; developer GET
   `/api/tickets/team-members`. Errores visibles, sin sustituirlos por vacío.
+- Baja de cuenta: ADMIN de la misma empresa usa `DELETE /api/users/{user_id}?release_email=true`.
+  Responde 204, desactiva la cuenta y sus dispositivos y libera el correo. El UUID y las referencias
+  históricas se conservan. La siguiente invitación crea una cuenta con otro UUID.
 - Incidentes: `/api/incidents/`, cuatro estados REPORTED/INVESTIGATING/MITIGATED/
   RESOLVED y P1/P2/P3. PATCH asignación y PATCH status son operaciones separadas.
   Sin autoasignación developer, revisión/cierre/reapertura/categorías/comentarios
@@ -340,3 +358,105 @@ cookies, tokens ni un coordinador alternativo.
 
 HTTP nativo, Edge y SQL acreditados en B01–B18; fixture manual conservado y
 fixture de aceptación retirado. No fue necesario modificar negocio backend.
+
+## 9. Auditoría y readiness — TRV-07
+
+La auditoría es transversal; no añade cookies, tokens ni endpoints de negocio.
+Evento v1, privacidad, cobertura y garantías en la [guía TRV-07](auditoria-trv07.md).
+
+- `X-Request-ID` correlaciona respuesta, HTTP, commits y tareas relacionadas.
+  Se conserva en errores500; una ruta desconocida nunca se guarda como URL cruda.
+- `/api/health` mantiene 200/503 y sus checks de PostgreSQL/Redis; con spool
+  habilitado añade `checks.audit` (`ok`/`error`) según escritura local. El motor
+  externo no bloquea la API durante su caída; el collector tiene salud propia.
+- El resultado de auditoría puede ser `partial` con HTTP200, o con 4xx/5xx tras
+  persistencia. No implica repetir la mutación: siguen vigentes reconsulta y
+  conservación de resultado ambiguo del cliente.
+- Push `accepted` significa aceptación de FCM; `unknown` corresponde a error o
+  timeout sin confirmación de entrega. Android, no el evento de servidor,
+  acredita la recepción final.
+- Consulta restringida a Elasticsearch/Kibana con cuentas independientes;
+  ningún rol de aplicación obtiene acceso automático ni existe `/api/logs`.
+
+### Retención y exportación — TRV-08
+
+Solo multiempresa con perfil `audit`. Detalle en [retención TRV-08](../guides/retencion-trv08.md).
+
+- `GET /api/auth/me` añade `plan.audit_retention_days` (30 Básico, 365 Profesional).
+- `GET /api/audit/export?from=AAAA-MM-DD&to=AAAA-MM-DD&format=ndjson|csv|xlsx`: ADMIN con `audit_export`.
+  `ndjson` (por omisión): adjunto con cada evento tal como se firmó, solo de la empresa del token.
+  `csv` y `xlsx`: los mismos eventos en columnas planas (CSV con separador `;`), sin firma, para leer.
+  402 `FEATURE_NOT_IN_PLAN` en Básico, 403 otro rol, 422 periodo inválido, mayor a
+  366 días o formato desconocido, 503 sin motor configurado o disponible. La exportación se audita.
+- La retención es una tarea (`audit-retention`), no un endpoint.
+
+## 10. Invitaciones y alta de cuentas
+
+El ADMIN de cada empresa invita por correo; no hay alta pública. La empresa y el rol salen de la
+invitación (nunca del cuerpo) y el invitado elige su contraseña. Token de un solo uso: solo se
+guarda su SHA-256 y vence a los 7 días.
+
+| Operación | Quién | Resultado |
+|---|---|---|
+| `POST /api/invitations/` `{email, role}` | ADMIN | 201 con `id`, `email`, `role`, `token`, `invite_url`, `expires_at`, `email_sent`. 409 si el correo ya tiene cuenta o invitación pendiente |
+| `GET /api/invitations/pending` | ADMIN | Invitaciones sin usar de su empresa (`is_expired` marca las caducadas) |
+| `POST /api/invitations/{id}/resend` | ADMIN | Token nuevo y vigencia renovada; misma forma que crear |
+| `DELETE /api/invitations/{id}` | ADMIN | 204 al cancelar una invitación de su empresa. El enlace anterior deja de servir y el correo puede recibir otra invitación. 410 si ya se aceptó |
+| `GET /api/invitations/{token}` | Público | `email`, `role`, `company_name` (null sin multiempresa), `is_expired`, `is_used` |
+| `POST /api/invitations/{token}/accept` `{full_name, password}` | Público | 201; 410 si ya se usó o caducó; 422 si la contraseña no cumple la regla |
+
+- Contraseña (aceptar, restablecer y cambiar): 8 a 128 caracteres con mayúscula, minúscula, número y
+  un símbolo `!@#$%^&*()`.
+- Límites de intentos (429): crear y reenviar por ADMIN (30/h) e IP (60/h); consultar y aceptar por
+  IP (30 cada 5 min) y por token (10 cada 5 min).
+- `email_sent` es `false` sin SMTP o si el envío falla: la invitación existe y el ADMIN copia
+  `invite_url`, que solo se devuelve en esta respuesta.
+- Enlaces de los correos: `PUBLIC_APP_URL` o, si está vacío, el primer valor de `ALLOWED_ORIGINS`.
+  Formatos `/#/invite/<token>` y `/#/reset-password/<token>`.
+- Restablecer: `POST /api/auth/password-reset/request` `{email}` (no revela si el correo existe) y
+  `POST /api/auth/password-reset/confirm` `{token, new_password}`.
+
+## 11. Gestión de proyectos, épicas y tickets desde la app
+
+La app crea proyectos (aplicaciones) y épicas, y elimina proyectos. La autorización es del servidor
+(`docs/roles-permisos.md`); la app solo oculta lo que no corresponde y solo lo ofrece contra el backend real.
+
+| Operación | Quién | Resultado |
+|---|---|---|
+| `POST /api/applications/` `{name, description?, color?}` | ADMIN, TEAM_LEADER | 201 con la aplicación. 409 si el nombre ya existe en la empresa; 422 si `color` no es `#RRGGBB` o `description` pasa de 1000 caracteres |
+| `POST /api/epics/` `{application_id, title, description?}` | ADMIN, TEAM_LEADER | 201 con la épica y su `order_index` (0, 1, 2…); `description` hasta 2000 caracteres |
+| `DELETE /api/applications/{id}` | ADMIN | 204. Borrado duro y sin deshacer: arrastra épicas, tickets, subtareas, historial, documentos y reuniones. Las incidencias y las notificaciones conservan su fila sin el vínculo |
+| `PUT /api/epics/{id}` y `PATCH /api/epics/{id}/reorder` | ADMIN, TEAM_LEADER | Edición y nueva posición dentro del listado del proyecto (base 0). El reordenamiento normaliza los huecos dejados por una baja. |
+| `DELETE /api/epics/{id}` | ADMIN | 204. Borrado permanente de la épica y su contenido. |
+| `PUT /api/tickets/{id}` y `PATCH /api/tickets/{id}/move` | ADMIN, TEAM_LEADER o DEVELOPER asignado | Edición de título, descripción y prioridad. El movimiento se realiza entre épicas del mismo proyecto. |
+| `DELETE /api/tickets/{id}` | ADMIN | 204. Borrado permanente, incluidas las subtareas y el historial operativo del ticket. |
+| `POST /api/tickets/{id}/subtasks/`, `PUT /api/tickets/{id}/subtasks/{subtask_id}`, `DELETE /api/tickets/{id}/subtasks/{subtask_id}` | ADMIN, TEAM_LEADER o DEVELOPER asignado | Alta, edición y baja de subtareas. |
+
+- El `client_id` nunca viaja en el cuerpo. Un proyecto de otra empresa responde 404 también al borrarlo.
+- Ambas funciones existen en el plan Básico (`projects`).
+- Eliminar pide escribir el nombre del proyecto y muestra cuántas épicas y tickets se perderán.
+- La eliminación individual se confirma desde el menú contextual de la épica o del ticket.
+- `GET /api/platform/clients/?search=texto` filtra por una parte del nombre o código de la empresa antes de paginar. El código completo en `code` y el estado en `status` siguen disponibles para el operador.
+- Un proyecto borrado desde otra sesión responde 404 al pedir sus épicas: la app lo omite en vez de abortar la carga.
+- Fuera de esta etapa: detener los temporizadores de los tickets borrados, limpiar archivos de documentos y avisar a
+  otras sesiones por WebSocket.
+
+## 12. NEW-08, Google y segundo factor
+
+Estas rutas pertenecen al modo multiempresa. La cuenta, el rol y la empresa
+se resuelven en CoreStream.
+
+| Operación | Quién | Resultado |
+|---|---|---|
+| POST /api/auth/login | Cuenta empresarial | 200 con sesión o 202 con desafío de segundo factor |
+| POST /api/auth/google con id_token | Cuenta vinculada con Google habilitado | Mismas respuestas que el ingreso con contraseña |
+| POST /api/auth/mfa/verify con challenge_id y code | Usuario con desafío activo | 200 con sesión después de validar el código |
+| GET /api/auth/security | Usuario empresarial autenticado | Política de su empresa y estado de su cuenta |
+| PUT /api/auth/security con mfa_required y google_sso_enabled | ADMIN de la empresa | 200 con la política. Un cambio invalida las sesiones de esa empresa |
+| POST /api/auth/google/link con id_token y password | Usuario empresarial autenticado | 204 al vincular una cuenta Google verificada con el mismo correo |
+
+El desafío dura cinco minutos. En el primer ingreso con 2FA se entregan setup_key
+y recovery_code junto a challenge_id. Un desafío vencido o invalidado devuelve
+401 con MFA_EXPIRED. Un código incorrecto o reutilizado devuelve 401 con
+MFA_INVALID_CODE. CoreStream emite el access token y las cookies de sesión después
+de verificar el segundo factor. [Configuración de NEW-08](autenticacion-new08.md).

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app import audit_database as _audit_database  # noqa: F401 — registra hooks de auditoría
 from app.config import get_settings
 
 # Instancias perezosas. No se tocan al importar el módulo.

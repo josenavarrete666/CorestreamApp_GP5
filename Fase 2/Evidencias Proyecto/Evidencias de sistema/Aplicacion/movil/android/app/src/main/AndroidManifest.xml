@@ -1,9 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- La app consume la API de CoreStream (también en release). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Android 13+: permiso para mostrar las notificaciones push (APP-06). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
+        android:fullBackupContent="@xml/session_backup_rules"
+        android:dataExtractionRules="@xml/session_data_extraction_rules"
         android:label="CoreStream"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

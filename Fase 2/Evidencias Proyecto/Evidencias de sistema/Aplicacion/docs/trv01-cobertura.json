@@ -1,0 +1,1267 @@
+{
+  "requirement": "TRV-01",
+  "increment": "TRV-01.7",
+  "status": "multitenant_implemented_acceptance_pending",
+  "baseline_commit": "9ecdb02538a53b1a55970733891a1d95125f8ce5",
+  "observed_on": "2026-11-08",
+  "description": "Inventario estático de declaraciones registradas, no evidencia de aislamiento implementado. Contrato y aceptación: docs/multiempresa-trv01.md.",
+  "candidate_schema": {
+    "revision": "new08_auth_0001",
+    "plan_migration": "backend/alembic/trv01/m9n0o1p2q3r4_client_plan.py",
+    "normal_head": "k7l8m9n0o1p2",
+    "activation": "opt_in",
+    "source": "backend/app/tenancy_schema.py",
+    "config": "backend/alembic-trv01.ini",
+    "migration": "backend/alembic/trv01/l8m9n0o1p2q3_tenant_schema.py",
+    "tests": "backend/tests/migrations/test_tenancy_schema.py",
+    "restore_verifier": "backend/scripts/check_tenancy_migration.py",
+    "new_tables": [
+      "clients",
+      "platform_accounts"
+    ],
+    "business_tables": [
+      "applications",
+      "documents",
+      "epics",
+      "incidents",
+      "invitations",
+      "meeting_attendances",
+      "meetings",
+      "notifications",
+      "password_reset_tokens",
+      "subtasks",
+      "team_members",
+      "teams",
+      "ticket_events",
+      "tickets",
+      "user_devices",
+      "users"
+    ],
+    "business_runtime_isolation_verified": false,
+    "retention_migration": "backend/alembic/trv01/n0o1p2q3r4s5_audit_retention.py"
+  },
+  "candidate_runtime": {
+    "activation": "compose_override_opt_in",
+    "default_api_isolated": false,
+    "context": "backend/app/tenancy.py",
+    "factory": "backend/app/tenancy_candidate.py",
+    "auth": "backend/app/services/tenant_auth_service.py",
+    "schemas": "backend/app/schemas/tenancy.py",
+    "cookies": "backend/app/middleware/auth_cookies.py",
+    "business_router": "backend/app/routers/tenant_auth.py",
+    "platform_router": "backend/app/routers/platform_auth.py",
+    "tests": "backend/tests/tenancy/test_context_auth.py",
+    "flutter_tests": "movil/test/api_tenancy_session_test.dart",
+    "http_adapter": "backend/app/middleware/tenant_http.py",
+    "http_tests": "backend/tests/tenancy/test_http_domains.py",
+    "reuse_business_policies": true,
+    "external_delivery": "integrated_TRV-01.5",
+    "scopes": [
+      "bootstrap_identity",
+      "business_credential",
+      "opaque_capability",
+      "platform",
+      "platform_credential",
+      "platform_identity",
+      "public_technical",
+      "refresh_credential",
+      "storage_capability",
+      "tenant",
+      "websocket_ticket"
+    ],
+    "handler_policies": {
+      "tenant_auth.login": {
+        "scope": "bootstrap_identity",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-CTX",
+          "TEN-SUSPEND"
+        ]
+      },
+      "tenant_auth.verify_mfa": {"scope": "opaque_capability", "acceptance": ["TEN-AUTH", "TEN-CTX"]},
+      "tenant_auth.begin_mfa_enrollment": {"scope": "tenant", "acceptance": ["TEN-AUTH", "TEN-CTX"]},
+      "tenant_auth.confirm_mfa_enrollment": {"scope": "tenant", "acceptance": ["TEN-AUTH", "TEN-WRITE"]},
+      "tenant_auth.google_login": {"scope": "bootstrap_identity", "acceptance": ["TEN-AUTH", "TEN-CTX"]},
+      "tenant_auth.link_google": {"scope": "tenant", "acceptance": ["TEN-AUTH", "TEN-WRITE"]},
+      "tenant_auth.security_settings": {"scope": "tenant", "acceptance": ["TEN-AUTH", "TEN-CTX"]},
+      "tenant_auth.update_security_policy": {"scope": "tenant", "acceptance": ["TEN-AUTH", "TEN-WRITE"]},
+      "tenant_auth.refresh": {
+        "scope": "refresh_credential",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-SUSPEND"
+        ]
+      },
+      "tenant_auth.logout": {
+        "scope": "business_credential",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-FCM"
+        ]
+      },
+      "tenant_auth.me": {
+        "scope": "tenant",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-CTX"
+        ]
+      },
+      "tenant_auth.update_me": {
+        "scope": "tenant",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-CTX",
+          "TEN-WRITE"
+        ]
+      },
+      "tenant_auth.change_password": {
+        "scope": "tenant",
+        "acceptance": [
+          "TEN-AUTH",
+          "TEN-CTX"
+        ]
+      },
+      "tenant_auth.request_password_reset": {
+        "scope": "bootstrap_identity",
+        "acceptance": [
+          "TEN-PUBLIC",
+          "TEN-SUSPEND"
+        ]
+      },
+      "tenant_auth.confirm_password_reset": {
+        "scope": "opaque_capability",
+        "acceptance": [
+          "TEN-PUBLIC",
+          "TEN-CTX",
+          "TEN-SUSPEND"
+        ]
+      },
+      "platform_auth.login": {
+        "scope": "platform_identity",
+        "acceptance": [
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_auth.refresh": {
+        "scope": "platform_credential",
+        "acceptance": [
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_auth.me": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_auth.logout": {
+        "scope": "platform_credential",
+        "acceptance": [
+          "TEN-PLATFORM"
+        ]
+      },
+      "tenant_auth.get_ws_ticket": {
+        "scope": "tenant",
+        "acceptance": [
+          "TEN-WS",
+          "TEN-SUSPEND"
+        ]
+      },
+      "tenant_websocket.websocket_notifications": {
+        "scope": "websocket_ticket",
+        "acceptance": [
+          "TEN-WS",
+          "TEN-REDIS",
+          "TEN-SUSPEND"
+        ]
+      },
+      "platform_clients.list_clients": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-CLIENTS",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.create_client": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-CLIENTS",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.get_client": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-CLIENTS",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.update_client": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-CLIENTS",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.set_client_plan": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-PLAN",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.suspend_client": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-SUSPEND",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.reactivate_client": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-SUSPEND",
+          "TEN-PLATFORM"
+        ]
+      },
+      "platform_clients.reissue_initial_admin_invitation": {
+        "scope": "platform",
+        "acceptance": [
+          "TEN-CLIENTS",
+          "TEN-PLATFORM"
+        ]
+      },
+      "tenancy_candidate.health_check_root": {
+        "scope": "public_technical",
+        "acceptance": [
+          "TEN-REGRESSION"
+        ]
+      },
+      "tenancy_candidate.health_check": {
+        "scope": "public_technical",
+        "acceptance": [
+          "TEN-REGRESSION"
+        ]
+      },
+      "tenancy_candidate.root": {
+        "scope": "public_technical",
+        "acceptance": [
+          "TEN-REGRESSION"
+        ]
+      },
+      "audit_export.export_audit": {
+        "scope": "tenant",
+        "acceptance": [
+          "TEN-AUDIT",
+          "TEN-CTX"
+        ]
+      }
+    },
+    "inventory": {
+      "entrypoint": "app.tenancy_candidate:create_candidate_app",
+      "routers": [
+        {
+          "module": "tenant_auth",
+          "operations": [
+            "POST /api/auth/login -> login",
+            "POST /api/auth/mfa/verify -> verify_mfa",
+            "POST /api/auth/mfa/enroll -> begin_mfa_enrollment",
+            "POST /api/auth/mfa/enroll/verify -> confirm_mfa_enrollment",
+            "POST /api/auth/google -> google_login",
+            "POST /api/auth/google/link -> link_google",
+            "GET /api/auth/security -> security_settings",
+            "PUT /api/auth/security -> update_security_policy",
+            "POST /api/auth/refresh -> refresh",
+            "POST /api/auth/logout -> logout",
+            "POST /api/auth/ws-ticket -> get_ws_ticket",
+            "GET /api/auth/me -> me",
+            "PUT /api/auth/me -> update_me",
+            "POST /api/auth/change-password -> change_password",
+            "POST /api/auth/password-reset/request -> request_password_reset",
+            "POST /api/auth/password-reset/confirm -> confirm_password_reset"
+          ]
+        },
+        {
+          "module": "platform_auth",
+          "operations": [
+            "POST /api/platform/auth/login -> login",
+            "POST /api/platform/auth/refresh -> refresh",
+            "GET /api/platform/auth/me -> me",
+            "POST /api/platform/auth/logout -> logout"
+          ]
+        },
+        {
+          "module": "platform_clients",
+          "operations": [
+            "GET /api/platform/clients/ -> list_clients",
+            "POST /api/platform/clients/ -> create_client",
+            "GET /api/platform/clients/{client_id} -> get_client",
+            "PATCH /api/platform/clients/{client_id} -> update_client",
+            "POST /api/platform/clients/{client_id}/plan -> set_client_plan",
+            "POST /api/platform/clients/{client_id}/suspend -> suspend_client",
+            "POST /api/platform/clients/{client_id}/reactivate -> reactivate_client",
+            "POST /api/platform/clients/{client_id}/initial-admin-invitation -> reissue_initial_admin_invitation"
+          ]
+        },
+        {
+          "module": "users",
+          "operations": [
+            "POST /api/users/ -> create_user",
+            "GET /api/users/ -> list_users",
+            "GET /api/users/count -> count_users",
+            "GET /api/users/{user_id} -> get_user",
+            "PUT /api/users/{user_id} -> update_user",
+            "DELETE /api/users/{user_id} -> delete_user",
+            "POST /api/users/{user_id}/promote -> promote_user",
+            "POST /api/users/{user_id}/demote -> demote_user",
+            "POST /api/users/{user_id}/change-role -> change_user_role",
+            "GET /api/users/{user_id}/stats -> get_user_stats",
+            "POST /api/users/{user_id}/reset-password -> reset_user_password"
+          ]
+        },
+        {
+          "module": "invitations",
+          "operations": [
+            "POST /api/invitations/ -> create_invitation",
+            "GET /api/invitations/pending -> list_pending_invitations",
+            "POST /api/invitations/{invitation_id}/resend -> resend_invitation",
+            "DELETE /api/invitations/{invitation_id} -> cancel_invitation",
+            "GET /api/invitations/{token} -> get_invitation",
+            "POST /api/invitations/{token}/accept -> accept_invitation"
+          ]
+        },
+        {
+          "module": "applications",
+          "operations": [
+            "GET /api/applications/ -> list_applications",
+            "POST /api/applications/ -> create_application",
+            "GET /api/applications/{app_id} -> get_application",
+            "PUT /api/applications/{app_id} -> update_application",
+            "DELETE /api/applications/{app_id} -> delete_application"
+          ]
+        },
+        {
+          "module": "epics",
+          "operations": [
+            "GET /api/epics/by-app/{app_id} -> get_application_epics",
+            "POST /api/epics/ -> create_epic",
+            "GET /api/epics/{epic_id} -> get_epic",
+            "PUT /api/epics/{epic_id} -> update_epic",
+            "DELETE /api/epics/{epic_id} -> delete_epic",
+            "PATCH /api/epics/{epic_id}/reorder -> reorder_epic"
+          ]
+        },
+        {
+          "module": "teams",
+          "operations": [
+            "GET /api/teams/ -> list_teams",
+            "POST /api/teams/ -> create_team",
+            "GET /api/teams/{team_id} -> get_team",
+            "PUT /api/teams/{team_id} -> update_team",
+            "DELETE /api/teams/{team_id} -> delete_team",
+            "POST /api/teams/{team_id}/members -> add_team_member",
+            "DELETE /api/teams/{team_id}/members/{member_id} -> remove_team_member"
+          ]
+        },
+        {
+          "module": "ticket_redirection",
+          "operations": [
+            "POST /api/tickets/{ticket_id}/redirect -> redirect_ticket",
+            "GET /api/tickets/team-members -> get_team_members"
+          ]
+        },
+        {
+          "module": "tickets",
+          "operations": [
+            "GET /api/tickets/ -> list_tickets",
+            "GET /api/tickets/by-epic/{epic_id} -> get_epic_tickets",
+            "GET /api/tickets/my-workbench -> get_my_workbench",
+            "POST /api/tickets/ -> create_ticket",
+            "GET /api/tickets/{ticket_id} -> get_ticket",
+            "PUT /api/tickets/{ticket_id} -> update_ticket",
+            "DELETE /api/tickets/{ticket_id} -> delete_ticket",
+            "PATCH /api/tickets/{ticket_id}/move -> move_ticket_to_epic",
+            "PATCH /api/tickets/{ticket_id}/reorder -> reorder_ticket",
+            "POST /api/tickets/{ticket_id}/start -> start_ticket_work",
+            "POST /api/tickets/{ticket_id}/complete -> complete_ticket",
+            "POST /api/tickets/{ticket_id}/question -> raise_ticket_question",
+            "POST /api/tickets/{ticket_id}/resolve-question -> resolve_ticket_question",
+            "GET /api/tickets/{ticket_id}/events -> get_ticket_events"
+          ]
+        },
+        {
+          "module": "subtasks",
+          "operations": [
+            "GET /api/tickets/{ticket_id}/subtasks/ -> list_subtasks",
+            "POST /api/tickets/{ticket_id}/subtasks/ -> create_subtask",
+            "PUT /api/tickets/{ticket_id}/subtasks/{subtask_id} -> update_subtask",
+            "DELETE /api/tickets/{ticket_id}/subtasks/{subtask_id} -> delete_subtask",
+            "PATCH /api/tickets/{ticket_id}/subtasks/reorder -> reorder_subtasks"
+          ]
+        },
+        {
+          "module": "analytics",
+          "operations": [
+            "GET /api/analytics/summary/{app_id} -> get_application_summary",
+            "GET /api/analytics/support-summary -> get_support_summary",
+            "GET /api/analytics/performance/{app_id} -> get_performance_data",
+            "GET /api/analytics/heatmap/{app_id} -> get_heatmap_data",
+            "GET /api/analytics/burndown/{epic_id} -> get_burndown_chart",
+            "GET /api/analytics/export/csv/{app_id} -> export_performance_csv"
+          ]
+        },
+        {
+          "module": "documents",
+          "operations": [
+            "GET /api/documents/ -> list_documents",
+            "POST /api/documents/upload-url -> request_upload_url",
+            "POST /api/documents/confirm -> confirm_upload",
+            "GET /api/documents/{doc_id}/download-url -> request_download_url",
+            "PUT /api/documents/local-storage/{token} -> local_storage_put [hidden]",
+            "GET /api/documents/local-storage/{token} -> local_storage_get [hidden]",
+            "POST /api/documents/{doc_id}/translate -> translate_document",
+            "POST /api/documents/{doc_id}/translate/download -> translate_document_download",
+            "DELETE /api/documents/{doc_id} -> delete_document"
+          ]
+        },
+        {
+          "module": "notifications",
+          "operations": [
+            "GET /api/notifications/ -> get_user_notifications",
+            "GET /api/notifications/unread-count -> get_unread_count",
+            "POST /api/notifications/mark-read -> mark_notifications_as_read",
+            "POST /api/notifications/mark-all-read -> mark_all_notifications_as_read",
+            "DELETE /api/notifications/read -> delete_read_notifications",
+            "DELETE /api/notifications/{notification_id} -> delete_notification"
+          ]
+        },
+        {
+          "module": "devices",
+          "operations": [
+            "POST /api/devices/ -> register_current_device",
+            "GET /api/devices/ -> list_my_devices",
+            "GET /api/devices/preferences -> get_push_preferences",
+            "PUT /api/devices/preferences -> update_push_preferences",
+            "DELETE /api/devices/{device_id} -> delete_device"
+          ]
+        },
+        {
+          "module": "tenant_websocket",
+          "operations": [
+            "WEBSOCKET /api/ws/{user_id} -> websocket_notifications"
+          ]
+        },
+        {
+          "module": "support_tickets",
+          "operations": [
+            "GET /api/support-tickets/ -> list_support_tickets",
+            "POST /api/support-tickets/ -> create_support_ticket",
+            "GET /api/support-tickets/{ticket_id} -> get_support_ticket",
+            "PUT /api/support-tickets/{ticket_id} -> update_support_ticket",
+            "POST /api/support-tickets/{ticket_id}/assign -> assign_support_ticket",
+            "POST /api/support-tickets/{ticket_id}/investigate -> investigate_support_ticket",
+            "POST /api/support-tickets/{ticket_id}/resolve -> resolve_support_ticket",
+            "GET /api/support-tickets/{ticket_id}/events -> get_support_ticket_events"
+          ]
+        },
+        {
+          "module": "incidents",
+          "operations": [
+            "POST /api/incidents/ -> create_incident",
+            "GET /api/incidents/ -> get_incidents",
+            "GET /api/incidents/{incident_id} -> get_incident",
+            "PATCH /api/incidents/{incident_id} -> update_incident",
+            "PATCH /api/incidents/{incident_id}/status -> update_incident_status"
+          ]
+        },
+        {
+          "module": "meetings",
+          "operations": [
+            "POST /api/meetings/ -> create_meeting",
+            "GET /api/meetings/ -> get_meetings",
+            "GET /api/meetings/{meeting_id} -> get_meeting",
+            "PATCH /api/meetings/{meeting_id} -> update_meeting",
+            "POST /api/meetings/{meeting_id}/attendance -> record_attendance"
+          ]
+        },
+        {
+          "module": "audit_export",
+          "operations": [
+            "GET /api/audit/export -> export_audit"
+          ]
+        },
+        {
+          "module": "tenancy_candidate",
+          "operations": [
+            "GET /health -> health_check_root [hidden]",
+            "GET /api/health -> health_check",
+            "GET /api -> root"
+          ]
+        }
+      ]
+    },
+    "deployment_entrypoint": "app.multitenant:app",
+    "deployment_override": "docker-compose.trv01.yml",
+    "effects_tests": "backend/tests/tenancy/test_effects.py",
+    "platform_tests": "backend/tests/tenancy/test_platform.py",
+    "tools_tests": "backend/tests/tenancy/test_tools.py"
+  },
+  "scopes": [
+    "tenant",
+    "bootstrap_identity",
+    "refresh_credential",
+    "opaque_capability",
+    "storage_capability",
+    "websocket_ticket",
+    "public_technical"
+  ],
+  "acceptance_ids": [
+    "TEN-PLAN",
+    "TEN-DB",
+    "TEN-MIG",
+    "TEN-CTX",
+    "TEN-AUTH",
+    "TEN-PUBLIC",
+    "TEN-READ",
+    "TEN-WRITE",
+    "TEN-RBAC",
+    "TEN-ANALYTICS",
+    "TEN-DOC",
+    "TEN-WS",
+    "TEN-REDIS",
+    "TEN-FCM",
+    "TEN-AUDIT",
+    "TEN-PLATFORM",
+    "TEN-CLIENTS",
+    "TEN-SUSPEND",
+    "TEN-UI",
+    "TEN-REGRESSION",
+    "TEN-TOOLS"
+  ],
+  "table_policies": {
+    "applications": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "documents": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-DOC"
+      ]
+    },
+    "epics": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "incidents": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "invitations": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-PUBLIC",
+        "TEN-CLIENTS"
+      ]
+    },
+    "meeting_attendances": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-WRITE"
+      ]
+    },
+    "meetings": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "notifications": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WS",
+        "TEN-FCM"
+      ]
+    },
+    "password_reset_tokens": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-PUBLIC"
+      ]
+    },
+    "roles": {
+      "scope": "global_catalog",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-RBAC"
+      ]
+    },
+    "subtasks": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-WRITE"
+      ]
+    },
+    "team_members": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-WRITE"
+      ]
+    },
+    "teams": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "ticket_events": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "tickets": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    },
+    "user_devices": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-FCM"
+      ]
+    },
+    "users": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DB",
+        "TEN-AUTH",
+        "TEN-READ",
+        "TEN-WRITE"
+      ]
+    }
+  },
+  "route_policies": {
+    "auth": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-AUTH",
+        "TEN-CTX"
+      ]
+    },
+    "users": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "invitations": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-PUBLIC",
+        "TEN-RBAC"
+      ]
+    },
+    "applications": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "epics": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "teams": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "ticket_redirection": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC",
+        "TEN-WS"
+      ]
+    },
+    "tickets": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC",
+        "TEN-REDIS"
+      ]
+    },
+    "subtasks": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "analytics": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-ANALYTICS",
+        "TEN-READ"
+      ]
+    },
+    "documents": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-DOC",
+        "TEN-RBAC"
+      ]
+    },
+    "notifications": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-WS",
+        "TEN-FCM"
+      ]
+    },
+    "devices": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-FCM",
+        "TEN-AUTH"
+      ]
+    },
+    "websocket": {
+      "scope": "websocket_ticket",
+      "acceptance": [
+        "TEN-WS",
+        "TEN-SUSPEND"
+      ]
+    },
+    "support_tickets": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC",
+        "TEN-ANALYTICS"
+      ]
+    },
+    "incidents": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "meetings": {
+      "scope": "tenant",
+      "acceptance": [
+        "TEN-READ",
+        "TEN-WRITE",
+        "TEN-RBAC"
+      ]
+    },
+    "main": {
+      "scope": "public_technical",
+      "acceptance": [
+        "TEN-CTX",
+        "TEN-REGRESSION"
+      ]
+    }
+  },
+  "handler_overrides": {
+    "auth.login": {
+      "scope": "bootstrap_identity",
+      "acceptance": [
+        "TEN-AUTH",
+        "TEN-CTX",
+        "TEN-SUSPEND"
+      ]
+    },
+    "auth.refresh_token_endpoint": {
+      "scope": "refresh_credential",
+      "acceptance": [
+        "TEN-AUTH",
+        "TEN-SUSPEND"
+      ]
+    },
+    "auth.request_password_reset": {
+      "scope": "bootstrap_identity",
+      "acceptance": [
+        "TEN-PUBLIC"
+      ]
+    },
+    "auth.confirm_password_reset": {
+      "scope": "opaque_capability",
+      "acceptance": [
+        "TEN-PUBLIC"
+      ]
+    },
+    "invitations.get_invitation": {
+      "scope": "opaque_capability",
+      "acceptance": [
+        "TEN-PUBLIC"
+      ]
+    },
+    "invitations.accept_invitation": {
+      "scope": "opaque_capability",
+      "acceptance": [
+        "TEN-PUBLIC",
+        "TEN-CLIENTS"
+      ]
+    },
+    "documents.local_storage_put": {
+      "scope": "storage_capability",
+      "acceptance": [
+        "TEN-DOC",
+        "TEN-SUSPEND"
+      ]
+    },
+    "documents.local_storage_get": {
+      "scope": "storage_capability",
+      "acceptance": [
+        "TEN-DOC",
+        "TEN-SUSPEND"
+      ]
+    }
+  },
+  "baseline": {
+    "tables": [
+      {
+        "name": "applications",
+        "source": "backend/app/models/application.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "owner_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "documents",
+        "source": "backend/app/models/document.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "epic_id -> epics.id (CASCADE)",
+          "ticket_id -> tickets.id (CASCADE)",
+          "uploaded_by_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "epics",
+        "source": "backend/app/models/epic.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "application_id -> applications.id (CASCADE)",
+          "team_id -> teams.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "incidents",
+        "source": "backend/app/models/incident.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "application_id -> applications.id (SET NULL)",
+          "assigned_to_id -> users.id (SET NULL)",
+          "created_by_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "invitations",
+        "source": "backend/app/models/invitation.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "created_by_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": [
+          "token_hash"
+        ]
+      },
+      {
+        "name": "meeting_attendances",
+        "source": "backend/app/models/meeting.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "meeting_id -> meetings.id (CASCADE)",
+          "user_id -> users.id (CASCADE)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "meetings",
+        "source": "backend/app/models/meeting.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "application_id -> applications.id (CASCADE)",
+          "created_by_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "notifications",
+        "source": "backend/app/models/notification.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "ticket_id -> tickets.id (SET NULL)",
+          "user_id -> users.id (CASCADE)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "password_reset_tokens",
+        "source": "backend/app/models/password_reset_token.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "user_id -> users.id (CASCADE)"
+        ],
+        "unique_columns": [
+          "token_hash"
+        ]
+      },
+      {
+        "name": "roles",
+        "source": "backend/app/models/role.py",
+        "client_id_declared": false,
+        "foreign_keys": [],
+        "unique_columns": [
+          "name"
+        ]
+      },
+      {
+        "name": "subtasks",
+        "source": "backend/app/models/subtask.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "ticket_id -> tickets.id (CASCADE)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "team_members",
+        "source": "backend/app/models/team_member.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "team_id -> teams.id (CASCADE)",
+          "user_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "teams",
+        "source": "backend/app/models/team.py",
+        "client_id_declared": false,
+        "foreign_keys": [],
+        "unique_columns": [
+          "name"
+        ]
+      },
+      {
+        "name": "ticket_events",
+        "source": "backend/app/models/ticket_event.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "from_user_id -> users.id (SET NULL)",
+          "ticket_id -> tickets.id (CASCADE)",
+          "to_user_id -> users.id (SET NULL)",
+          "user_id -> users.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "tickets",
+        "source": "backend/app/models/ticket.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "assignee_id -> users.id (SET NULL)",
+          "created_by_id -> users.id (SET NULL)",
+          "epic_id -> epics.id (CASCADE)",
+          "linked_ticket_id -> tickets.id (SET NULL)"
+        ],
+        "unique_columns": []
+      },
+      {
+        "name": "user_devices",
+        "source": "backend/app/models/user_device.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "user_id -> users.id (CASCADE)"
+        ],
+        "unique_columns": [
+          "token"
+        ]
+      },
+      {
+        "name": "users",
+        "source": "backend/app/models/user.py",
+        "client_id_declared": false,
+        "foreign_keys": [
+          "role_id -> roles.id (RESTRICT)"
+        ],
+        "unique_columns": [
+          "email"
+        ]
+      }
+    ],
+    "routers": [
+      {
+        "module": "auth",
+        "operations": [
+          "POST /api/auth/login -> login",
+          "POST /api/auth/refresh -> refresh_token_endpoint",
+          "POST /api/auth/logout -> logout",
+          "POST /api/auth/ws-ticket -> get_ws_ticket",
+          "GET /api/auth/me -> get_current_user_profile",
+          "PUT /api/auth/me -> update_current_user_profile",
+          "POST /api/auth/change-password -> change_password",
+          "POST /api/auth/password-reset/request -> request_password_reset",
+          "POST /api/auth/password-reset/confirm -> confirm_password_reset"
+        ]
+      },
+      {
+        "module": "users",
+        "operations": [
+          "POST /api/users/ -> create_user",
+          "GET /api/users/ -> list_users",
+          "GET /api/users/count -> count_users",
+          "GET /api/users/{user_id} -> get_user",
+          "PUT /api/users/{user_id} -> update_user",
+          "DELETE /api/users/{user_id} -> delete_user",
+          "POST /api/users/{user_id}/promote -> promote_user",
+          "POST /api/users/{user_id}/demote -> demote_user",
+          "POST /api/users/{user_id}/change-role -> change_user_role",
+          "GET /api/users/{user_id}/stats -> get_user_stats",
+          "POST /api/users/{user_id}/reset-password -> reset_user_password"
+        ]
+      },
+      {
+        "module": "invitations",
+        "operations": [
+          "POST /api/invitations/ -> create_invitation",
+          "GET /api/invitations/pending -> list_pending_invitations",
+          "POST /api/invitations/{invitation_id}/resend -> resend_invitation",
+          "DELETE /api/invitations/{invitation_id} -> cancel_invitation",
+          "GET /api/invitations/{token} -> get_invitation",
+          "POST /api/invitations/{token}/accept -> accept_invitation"
+        ]
+      },
+      {
+        "module": "applications",
+        "operations": [
+          "GET /api/applications/ -> list_applications",
+          "POST /api/applications/ -> create_application",
+          "GET /api/applications/{app_id} -> get_application",
+          "PUT /api/applications/{app_id} -> update_application",
+          "DELETE /api/applications/{app_id} -> delete_application"
+        ]
+      },
+      {
+        "module": "epics",
+        "operations": [
+          "GET /api/epics/by-app/{app_id} -> get_application_epics",
+          "POST /api/epics/ -> create_epic",
+          "GET /api/epics/{epic_id} -> get_epic",
+          "PUT /api/epics/{epic_id} -> update_epic",
+          "DELETE /api/epics/{epic_id} -> delete_epic",
+          "PATCH /api/epics/{epic_id}/reorder -> reorder_epic"
+        ]
+      },
+      {
+        "module": "teams",
+        "operations": [
+          "GET /api/teams/ -> list_teams",
+          "POST /api/teams/ -> create_team",
+          "GET /api/teams/{team_id} -> get_team",
+          "PUT /api/teams/{team_id} -> update_team",
+          "DELETE /api/teams/{team_id} -> delete_team",
+          "POST /api/teams/{team_id}/members -> add_team_member",
+          "DELETE /api/teams/{team_id}/members/{member_id} -> remove_team_member"
+        ]
+      },
+      {
+        "module": "ticket_redirection",
+        "operations": [
+          "POST /api/tickets/{ticket_id}/redirect -> redirect_ticket",
+          "GET /api/tickets/team-members -> get_team_members"
+        ]
+      },
+      {
+        "module": "tickets",
+        "operations": [
+          "GET /api/tickets/ -> list_tickets",
+          "GET /api/tickets/by-epic/{epic_id} -> get_epic_tickets",
+          "GET /api/tickets/my-workbench -> get_my_workbench",
+          "POST /api/tickets/ -> create_ticket",
+          "GET /api/tickets/{ticket_id} -> get_ticket",
+          "PUT /api/tickets/{ticket_id} -> update_ticket",
+          "DELETE /api/tickets/{ticket_id} -> delete_ticket",
+          "PATCH /api/tickets/{ticket_id}/move -> move_ticket_to_epic",
+          "PATCH /api/tickets/{ticket_id}/reorder -> reorder_ticket",
+          "POST /api/tickets/{ticket_id}/start -> start_ticket_work",
+          "POST /api/tickets/{ticket_id}/complete -> complete_ticket",
+          "POST /api/tickets/{ticket_id}/question -> raise_ticket_question",
+          "POST /api/tickets/{ticket_id}/resolve-question -> resolve_ticket_question",
+          "GET /api/tickets/{ticket_id}/events -> get_ticket_events"
+        ]
+      },
+      {
+        "module": "subtasks",
+        "operations": [
+          "GET /api/tickets/{ticket_id}/subtasks/ -> list_subtasks",
+          "POST /api/tickets/{ticket_id}/subtasks/ -> create_subtask",
+          "PUT /api/tickets/{ticket_id}/subtasks/{subtask_id} -> update_subtask",
+          "DELETE /api/tickets/{ticket_id}/subtasks/{subtask_id} -> delete_subtask",
+          "PATCH /api/tickets/{ticket_id}/subtasks/reorder -> reorder_subtasks"
+        ]
+      },
+      {
+        "module": "analytics",
+        "operations": [
+          "GET /api/analytics/summary/{app_id} -> get_application_summary",
+          "GET /api/analytics/support-summary -> get_support_summary",
+          "GET /api/analytics/performance/{app_id} -> get_performance_data",
+          "GET /api/analytics/heatmap/{app_id} -> get_heatmap_data",
+          "GET /api/analytics/burndown/{epic_id} -> get_burndown_chart",
+          "GET /api/analytics/export/csv/{app_id} -> export_performance_csv"
+        ]
+      },
+      {
+        "module": "documents",
+        "operations": [
+          "GET /api/documents/ -> list_documents",
+          "POST /api/documents/upload-url -> request_upload_url",
+          "POST /api/documents/confirm -> confirm_upload",
+          "GET /api/documents/{doc_id}/download-url -> request_download_url",
+          "PUT /api/documents/local-storage/{token} -> local_storage_put [hidden]",
+          "GET /api/documents/local-storage/{token} -> local_storage_get [hidden]",
+          "POST /api/documents/{doc_id}/translate -> translate_document",
+          "POST /api/documents/{doc_id}/translate/download -> translate_document_download",
+          "DELETE /api/documents/{doc_id} -> delete_document"
+        ]
+      },
+      {
+        "module": "notifications",
+        "operations": [
+          "GET /api/notifications/ -> get_user_notifications",
+          "GET /api/notifications/unread-count -> get_unread_count",
+          "POST /api/notifications/mark-read -> mark_notifications_as_read",
+          "POST /api/notifications/mark-all-read -> mark_all_notifications_as_read",
+          "DELETE /api/notifications/read -> delete_read_notifications",
+          "DELETE /api/notifications/{notification_id} -> delete_notification"
+        ]
+      },
+      {
+        "module": "devices",
+        "operations": [
+          "POST /api/devices/ -> register_current_device",
+          "GET /api/devices/ -> list_my_devices",
+          "GET /api/devices/preferences -> get_push_preferences",
+          "PUT /api/devices/preferences -> update_push_preferences",
+          "DELETE /api/devices/{device_id} -> delete_device"
+        ]
+      },
+      {
+        "module": "websocket",
+        "operations": [
+          "WEBSOCKET /api/ws/{user_id} -> websocket_notifications"
+        ]
+      },
+      {
+        "module": "support_tickets",
+        "operations": [
+          "GET /api/support-tickets/ -> list_support_tickets",
+          "POST /api/support-tickets/ -> create_support_ticket",
+          "GET /api/support-tickets/{ticket_id} -> get_support_ticket",
+          "PUT /api/support-tickets/{ticket_id} -> update_support_ticket",
+          "POST /api/support-tickets/{ticket_id}/assign -> assign_support_ticket",
+          "POST /api/support-tickets/{ticket_id}/investigate -> investigate_support_ticket",
+          "POST /api/support-tickets/{ticket_id}/resolve -> resolve_support_ticket",
+          "GET /api/support-tickets/{ticket_id}/events -> get_support_ticket_events"
+        ]
+      },
+      {
+        "module": "incidents",
+        "operations": [
+          "POST /api/incidents/ -> create_incident",
+          "GET /api/incidents/ -> get_incidents",
+          "GET /api/incidents/{incident_id} -> get_incident",
+          "PATCH /api/incidents/{incident_id} -> update_incident",
+          "PATCH /api/incidents/{incident_id}/status -> update_incident_status"
+        ]
+      },
+      {
+        "module": "meetings",
+        "operations": [
+          "POST /api/meetings/ -> create_meeting",
+          "GET /api/meetings/ -> get_meetings",
+          "GET /api/meetings/{meeting_id} -> get_meeting",
+          "PATCH /api/meetings/{meeting_id} -> update_meeting",
+          "POST /api/meetings/{meeting_id}/attendance -> record_attendance"
+        ]
+      },
+      {
+        "module": "main",
+        "operations": [
+          "GET /health -> health_check_root [hidden]",
+          "GET /api/health -> health_check",
+          "GET /api -> root"
+        ]
+      }
+    ],
+    "unregistered_routers": [
+      "audit_export",
+      "platform_auth",
+      "platform_clients",
+      "tenant_auth",
+      "tenant_websocket",
+      "uploads"
+    ],
+    "duplicate_routes": {}
+  }
+}

@@ -29,8 +29,14 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.database import get_session_maker
 from app.models import Role, User, UserRole
+from app.scripts.tool_target import (
+    ToolTargetError,
+    add_client_argument,
+    email_taken_globally,
+    resolve_target,
+    tool_session,
+)
 from app.services.auth_service import AuthService
 
 
@@ -39,12 +45,21 @@ def _generate_password(length: int = 20) -> str:
     return "".join(secrets.choice(alphabet) for _ in range(length))
 
 
-async def create_admin(email: str, password: str | None, full_name: str) -> None:
+async def create_admin(email: str, password: str | None, full_name: str, client_code: str | None = None) -> None:
     email = email.lower().strip()
+    try:
+        client = await resolve_target(client_code)
+    except ToolTargetError as exc:
+        print(f"Destino inválido: {exc}")
+        sys.exit(1)
+    if client is not None and await email_taken_globally(email):
+        print("Ese correo ya tiene una cuenta. Aborta.")
+        sys.exit(1)
 
-    async with get_session_maker()() as db:
+    async with tool_session(client, "create_admin") as db:
+        # Con empresa, el límite de un ADMIN inicial es por empresa.
         existing_admin = await db.execute(
-            select(User).join(Role, User.role_id == Role.id).where(Role.name == UserRole.ADMIN.value)
+            select(User).join(User.role).where(Role.name == UserRole.ADMIN.value)
         )
         if existing_admin.scalars().first() is not None:
             print(
@@ -103,6 +118,7 @@ def main() -> None:
     )
     parser.add_argument("--password-file", type=Path, help="Archivo local protegido de contraseña")
     parser.add_argument("--prompt-password", action="store_true", help="Entrada oculta interactiva")
+    add_client_argument(parser)
     args = parser.parse_args()
     if sum(bool(value) for value in (args.password, args.password_file, args.prompt_password)) > 1:
         parser.error("Elegir una sola fuente de contraseña")
@@ -115,7 +131,8 @@ def main() -> None:
             parser.error("Las contraseñas no coinciden")
     if password is not None and not 8 <= len(password) <= 128:
         parser.error("La contraseña debe tener entre 8 y 128 caracteres")
-    asyncio.run(create_admin(args.email, password, args.full_name))
+    target = {"client_code": args.client_code} if args.client_code else {}
+    asyncio.run(create_admin(args.email, password, args.full_name, **target))
 
 
 if __name__ == "__main__":

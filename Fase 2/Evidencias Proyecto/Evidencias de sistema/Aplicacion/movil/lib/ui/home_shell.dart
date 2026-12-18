@@ -8,7 +8,9 @@ import '../providers.dart';
 import '../services/api_websocket_service.dart';
 import '../services/app_background.dart';
 import 'dashboard_screen.dart';
+import 'floating_nav_bar.dart';
 import 'incidents_screens.dart';
+import 'live_status_dot.dart';
 import 'notifications_screen.dart';
 import 'projects_screens.dart';
 import 'settings_sheet.dart';
@@ -27,6 +29,7 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
+  bool? _hadIncidents;
 
   void _openNotification(AppNotification n) {
     openNotification(context, ref, n);
@@ -36,7 +39,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider)!;
     final s = ref.watch(stringsProvider);
-    final c = cs(context);
     final api = ref.watch(apiModeProvider);
     final ws = api ? ref.watch(apiWebsocketProvider) : null;
     final status = api ? ref.watch(websocketStatusProvider).valueOrNull ?? ws?.status ?? WsStatus.connecting : null;
@@ -55,27 +57,26 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     });
 
     final isLead = user.isLead;
+    final hasIncidents = ref.watch(hasFeatureProvider('incidents'));
     final home = DashboardScreen(
       onOpenProjects: () => setState(() => _tab = 1),
-      onOpenIncidents: () => setState(() => _tab = 2),
+      onOpenIncidents: hasIncidents ? () => setState(() => _tab = 2) : null,
     );
-    final pages = isLead
-        ? [home, const ProjectsScreen(), const IncidentsScreen(), const TeamScreen()]
-        : [home, const ProjectsScreen(), const IncidentsScreen()];
-    if (_tab >= pages.length) _tab = 0;
+    final pages = [
+      home,
+      const ProjectsScreen(),
+      if (hasIncidents) const IncidentsScreen(),
+      if (isLead) const TeamScreen(),
+    ];
+    // La pestaña elegida puede desaparecer al cambiar el plan con la app abierta.
+    if (_tab >= pages.length || _hadIncidents != hasIncidents) _tab = 0;
+    _hadIncidents = hasIncidents;
 
-    final titles = [
-      '${s('hello')}, ${user.fullName.split(' ').first}',
-      s('tab_projects'),
-      s('tab_incidents'),
-      if (isLead) s('tab_team'),
-    ];
-    final subtitles = [
-      isLead ? s('home_sub_admin') : s('home_sub_dev'),
-      null,
-      null,
-      if (isLead) s('workload'),
-    ];
+    // La pestaña activa ya se ve en la barra inferior: solo Inicio saluda.
+    final greeting = '${s('hello')}, ${user.fullName.split(' ').first}';
+
+    final company = ref.watch(companyNameProvider);
+    final title = Text(_tab == 0 ? greeting : 'CoreStream', overflow: TextOverflow.ellipsis);
 
     final unreadState = ref.watch(unreadCountProvider);
     final unread = unreadState.valueOrNull ?? 0;
@@ -84,16 +85,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) => _onBack(didPop),
       child: Scaffold(
+      extendBody: true,
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(titles[_tab]),
-            if (subtitles[_tab] != null)
-              Text(subtitles[_tab]!,
-                  style: TextStyle(fontSize: 12, color: c.mut, fontWeight: FontWeight.w400)),
-          ],
-        ),
+        title: Row(children: [
+          Flexible(child: company == null
+              ? title
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  title,
+                  Row(key: const Key('header_company'), mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.business_outlined, size: 13, color: cs(context).mut),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(company, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: cs(context).mut))),
+                  ]),
+                ])),
+          if (status != null)
+            LiveStatusDot(
+              status: status,
+              label: s('ws_${status.name}'),
+              resumeLabel: s('resume_ws'),
+              onResume: () => ws?.activity(),
+            ),
+        ]),
         actions: [
           if (api)
             IconButton(tooltip: s('refresh'), icon: const Icon(Icons.refresh), onPressed: () => refreshApiData(ref)),
@@ -117,16 +130,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(children: [
-        if (status != null)
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
-            Expanded(child: Text(s('ws_${status.name}'), style: TextStyle(fontSize: 11, color: c.mut))),
-            if (status == WsStatus.idle || status == WsStatus.failed)
-              TextButton(onPressed: () => ws?.activity(), child: Text(s('resume_ws'))),
-          ])),
-        Expanded(child: IndexedStack(index: _tab, children: pages)),
-      ]),
-      bottomNavigationBar: NavigationBar(
+      body: IndexedStack(index: _tab, children: pages),
+      bottomNavigationBar: FloatingNavBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: [
@@ -140,11 +145,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             selectedIcon: const Icon(Icons.folder),
             label: s('tab_projects'),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.warning_amber_outlined),
-            selectedIcon: const Icon(Icons.warning_amber),
-            label: s('tab_incidents'),
-          ),
+          if (hasIncidents)
+            NavigationDestination(
+              icon: const Icon(Icons.warning_amber_outlined),
+              selectedIcon: const Icon(Icons.warning_amber),
+              label: s('tab_incidents'),
+            ),
           if (isLead)
             NavigationDestination(
               icon: const Icon(Icons.people_outline),

@@ -4,7 +4,7 @@ Esta guía ejecuta **`corestream-docker`** usando PowerShell en Windows y Docker
 Engine en Ubuntu-24.04/WSL2. Sustituir `C:\ruta\corestream-docker` por la ubicación
 real de la carpeta clonada. Los comandos se ejecutan uno por uno.
 
-En una instalación nueva, revisar los requisitos del [README](README.md),
+En una instalación nueva, revisar los requisitos del [README](../README.md),
 generar `.env` y construir la imagen según la sección 8 antes del inicio diario.
 Los datos y archivos privados citados como evidencia de la instalación verificada
 no se incluyen en GitHub. No se necesita una carpeta hermana `corestream/` para
@@ -32,7 +32,7 @@ muestre mensajes y no vuelva al indicador donde se escriben comandos.
   `CS_API_URL` inicia demo, cuyos cambios no se guardan en PostgreSQL.
 - La beta/API, el contenido persistente y la presentación 8-Bis están aceptados.
   ARR-FLUTTER está comprobado; **etapa 9 en pausa**. Resultados fechados,
-  procedencia y límites en [estado actual](docs/estado-actual.md).
+  procedencia y límites en [estado actual](../docs/estado-actual.md).
 - En la instalación verificada se conservan ADMIN, dataset beta y conjunto manual;
   los fixtures temporales de aceptación se retiraron. Una clonación prepara cuentas
   y datos propios; para repetir mutaciones utilizar un fixture fresco de sección 8.
@@ -118,7 +118,7 @@ el puerto está ocupado o la preparación falla, muestra el error y termina.
 Dart, detener y ejecutar de nuevo el mismo comando: detecta los cambios y recompila.
 No utiliza hot reload. Opciones: `-PrepareOnly` prepara sin servir; `-Rebuild`
 fuerza compilación; `-NoBrowser` omite abrir Edge; `-ApiUrl` selecciona el origen.
-[Detalles y resultados comprobados](docs/arranque-flutter.md).
+[Detalles y resultados comprobados](arranque-flutter.md).
 
 Los pasos siguientes permiten ejecutar demo o depuración con Flutter run.
 
@@ -189,7 +189,7 @@ Esperar al selector visible para empezar a utilizar la aplicación.
    Si exige cambio de contraseña, completar el formulario y volver a ingresar.
    En la instalación preparada por 8B.3, Ana utiliza `a.torres@alloxentric.com` y
    la contraseña anterior del ADMIN. Las cinco cuentas y claves del manifiesto
-   local están descritas en [carga beta](docs/carga-beta-8bis.md).
+   local están descritas en [carga beta](carga-beta-8bis.md).
 2. Recorrer **Inicio/Mi trabajo, Proyectos e Incidencias**; gestores también
    **Equipo**. Proyecto → épica/tablero → ticket. Progreso y datos vienen de
    la API, con estados y permisos reales. Sin datos aparecen vacíos explícitos.
@@ -207,7 +207,7 @@ Esperar al selector visible para empezar a utilizar la aplicación.
    **Confirmar cierre con el servidor** antes de iniciar otra sesión.
 
 La beta post-login está integrada en API; Ajustes muestra perfil real, tema e
-idioma. La simulación solo existe en demo. [Resultados](docs/estado-actual.md).
+idioma. La simulación solo existe en demo. [Resultados](../docs/estado-actual.md).
 
 ### Ejecución web estable comprobada, sin DWDS
 
@@ -433,7 +433,7 @@ contenedor de desarrollo.
 ### Contenido beta persistente — 8B.3
 
 Para preparar las cinco identidades y los tres proyectos originales en otra
-instalación, seguir [carga beta](docs/carga-beta-8bis.md), con ese ADMIN y un UUID
+instalación, seguir [carga beta](carga-beta-8bis.md), con ese ADMIN y un UUID
 de dataset propio. La herramienta ofrece setup/check/cleanup y protege relaciones.
 El conjunto beta convive con los fixtures técnicos; sus credenciales se guardan
 en `backend/.local/beta-content.json`. Después de 8B.3, los manifiestos vigentes
@@ -489,7 +489,7 @@ Las acciones de aceptación modificaron los datos: el ticket original y el cread
 por UI están completados; «Trabajo en progreso» quedó TODO asignado al colaborador,
 y el incidente originalmente reportado está Investigando. No se restablecen al
 recargar. La comprobación siguiente y el manifiesto permiten consultar los UUID
-y estados de esa instalación. [Contexto y evidencia](docs/estado-actual.md).
+y estados de esa instalación. [Contexto y evidencia](../docs/estado-actual.md).
 
 Comprobarlos desde la raíz, con el servidor activo:
 
@@ -607,8 +607,8 @@ node scripts/verification/check-doc-links.mjs
 node scripts/verification/check-repository.mjs
 ```
 
-[Herramientas Edge y fixtures](scripts/verification/README.md) y
-[estructura para GitHub](docs/publicacion-github.md). Las herramientas se suben
+[Herramientas Edge y fixtures](../scripts/verification/README.md) y
+[estructura para GitHub](../docs/publicacion-github.md). Las herramientas se suben
 en `scripts/verification/`; sus resultados permanecen locales en `.verification/`.
 
 ## 10. Recordatorio rápido
@@ -633,5 +633,5 @@ VOLVER OTRO DÍA
   Repetir el inicio; los datos de Docker se conservan.
 ```
 
-Más información: [README](README.md), [tareas pendientes](TODO_SETUP.md)
-y [estado y resultados verificados](docs/estado-actual.md).
+Más información: [README](../README.md), [tareas pendientes](TODO_SETUP.md)
+y [estado y resultados verificados](../docs/estado-actual.md).

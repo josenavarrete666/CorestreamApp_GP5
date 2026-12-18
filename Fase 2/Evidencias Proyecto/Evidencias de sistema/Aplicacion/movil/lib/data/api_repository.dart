@@ -141,7 +141,14 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
       final users = <String, User>{};
       for (final app in apps) {
         _check(session, generation);
-        final raw = await client.request('/api/epics/by-app/${app.id}');
+        final Object? raw;
+        try {
+          raw = await client.request('/api/epics/by-app/${app.id}');
+        } on ApiError catch (error) {
+          // Otra sesión borró el proyecto mientras se cargaba: se omite, no se aborta todo.
+          if (error.status == 404) continue;
+          rethrow;
+        }
         _check(session, generation);
         final items = <String, ApiEpic>{};
         for (final value in jsonList(raw)) {
@@ -264,6 +271,8 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
   @override
   Future<List<Incident>> fetchIncidents() async {
     _current;
+    // Inicio y Equipo componen incidencias: sin la función, no hay nada que pedir.
+    if (!client.hasFeature('incidents')) return const [];
     return _pages('/api/incidents/', 100, apiIncident, (i) => i.id);
   }
   @override
@@ -286,13 +295,24 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
     _check(session, generation);
     final incidents = await fetchIncidents();
     _check(session, generation);
-    return users.where((u) => u.role != UserRole.admin).map((u) {
+    final canManageAccounts = _current.role == UserRole.admin;
+    return users.where((u) => u.role != UserRole.admin || (canManageAccounts && u.id != _current.id)).map((u) {
       final tickets = data.tickets.values.map((t) => t.ticket).where((t) => t.assigneeId == u.id).toList();
       return MemberLoad(user: u, activeTickets: tickets.where((t) => t.status != TicketStatus.done).length,
           inProgress: tickets.where((t) => t.status == TicketStatus.inProgress).length,
           blocked: tickets.where((t) => t.status == TicketStatus.blocked).length,
           doneLast7d: _doneWeek(tickets), openIncidents: incidents.where((i) => i.assigneeId == u.id && i.isOpen).length);
     }).toList();
+  }
+
+  Future<List<Ticket>> fetchOpenTicketsForUser(String userId) async {
+    if (!_current.isLead) {
+      throw const ApiError(ApiErrorKind.permission, 'Carga del equipo disponible para gestores.', status: 403);
+    }
+    final data = await _data();
+    return data.tickets.values.map((item) => item.ticket)
+        .where((ticket) => ticket.assigneeId == userId && ticket.status != TicketStatus.done)
+        .toList();
   }
   @override
   Future<List<User>> fetchUsers() => _usersFuture ??= _loadUsers(_current, _session, client.sessionGeneration, _revision);
@@ -316,12 +336,12 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
   Project? projectOfTicket(Ticket t) => _snapshot?.boards[_snapshot?.epics[t.epicId]?.projectId]?.project;
 
   Future<void> _mutate(String resource, String path, {String method = 'POST', Object? body,
-      required void Function(Object?) validate}) async {
+      Map<String, dynamic>? query, required void Function(Object?) validate}) async {
     _current;
     final session = _session, generation = client.sessionGeneration;
     if (!_mutations.add(resource)) throw const ApiError(ApiErrorKind.operation, 'La operación ya está en curso.');
     try {
-      final result = await client.request(path, method: method, body: body);
+      final result = await client.request(path, method: method, body: body, query: query);
       _check(session, generation);
       validate(result);
     } finally {
@@ -331,6 +351,14 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
       }
     }
   }
+
+  Future<void> removeAccount(String id) => _mutate(
+    'user:$id', '/api/users/${Uri.encodeComponent(id)}', method: 'DELETE',
+    query: {'release_email': true},
+    validate: (result) {
+      if (result != null && result != '') invalid('resultado de baja de cuenta');
+    },
+  );
 
   Future<void> _ticketAction(String id, String suffix, {String method = 'POST', Object? body,
       String? expectedStatus}) => _mutate('ticket:$id', '/api/tickets/$id$suffix', method: method,
@@ -377,14 +405,69 @@ class ApiRepository implements CoreStreamRepository, ApiResources {
           });
   @override
   Future<void> createTicket({required String epicId, required String title, required TicketPriority priority, String? assigneeId}) =>
+      createTicketWithDetails(epicId: epicId, title: title, priority: priority, assigneeId: assigneeId);
+
+  Future<void> createTicketWithDetails({
+    required String epicId,
+    required String title,
+    required TicketPriority priority,
+    String? assigneeId,
+    String? description,
+    DateTime? dueDate,
+    int? estimatedSeconds,
+  }) =>
       _mutate('create:$epicId', '/api/tickets/', body: {'epic_id': epicId, 'title': title.trim(),
-        'priority': priority.wire, 'assignee_id': assigneeId}, validate: (raw) {
+        'priority': priority.wire, 'assignee_id': assigneeId,
+        if (description != null) 'description': description,
+        if (dueDate != null) 'due_date': dueDate.toUtc().toIso8601String(),
+        if (estimatedSeconds != null) 'estimated_time_seconds': estimatedSeconds,
+      }, validate: (raw) {
           final ticket = ApiTicket.fromJson(raw).ticket;
           if (ticket.epicId != epicId || ticket.title != title.trim() || ticket.priority != priority ||
               ticket.assigneeId != assigneeId || ticket.apiStatus != 'TODO') {
             invalid('resultado creación');
           }
         });
+
+  Future<void> updateTicket(String id, {
+    required String title, required String description, required TicketPriority priority,
+  }) =>
+      _mutate('ticket:$id', '/api/tickets/$id', method: 'PUT',
+          body: {'title': title, 'description': description, 'priority': priority.wire},
+          validate: (raw) {
+            final ticket = ApiTicket.fromJson(raw).ticket;
+            if (ticket.id != id || ticket.title != title ||
+                ticket.description != description || ticket.priority != priority) {
+              invalid('resultado edición de ticket');
+            }
+          });
+
+  Future<void> moveTicket(String id, String epicId) =>
+      _mutate('ticket:$id', '/api/tickets/$id/move', method: 'PATCH',
+          body: {'new_epic_id': epicId}, validate: (raw) {
+            final ticket = ApiTicket.fromJson(raw).ticket;
+            if (ticket.id != id || ticket.epicId != epicId) invalid('resultado movimiento de ticket');
+          });
+
+  Future<void> deleteTicket(String id) =>
+      _mutate('ticket:$id', '/api/tickets/$id', method: 'DELETE', validate: _validateDeletion);
+
+  Future<void> saveSubtask(String ticketId, String title, {String? subtaskId}) =>
+      _mutate('ticket:$ticketId', '/api/tickets/$ticketId/subtasks/${subtaskId ?? ''}',
+          method: subtaskId == null ? 'POST' : 'PUT', body: {'title': title}, validate: (raw) {
+            final subtask = apiSubtask(raw);
+            if ((subtaskId != null && subtask.id != subtaskId) || subtask.title != title) {
+              invalid('resultado subtarea');
+            }
+          });
+
+  Future<void> deleteSubtask(String ticketId, String subtaskId) =>
+      _mutate('ticket:$ticketId', '/api/tickets/$ticketId/subtasks/$subtaskId',
+          method: 'DELETE', validate: _validateDeletion);
+
+  void _validateDeletion(Object? raw) {
+    if (raw != null && raw != '') invalid('resultado de eliminación');
+  }
   @override
   Future<void> takeIncident(String incidentId) async => throw const ApiError(ApiErrorKind.operation,
       'El backend actual no ofrece autoasignación de incidentes. Solicita asignación a un gestor.');

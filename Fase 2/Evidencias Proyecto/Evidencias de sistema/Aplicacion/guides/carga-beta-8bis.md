@@ -1,9 +1,9 @@
 # Carga persistente del contenido beta — 8B.3
 
 **12 de octubre de 2026 (UTC).** Implementación y aceptación del conjunto definido
-en [8B.2](contenido-beta-8bis.md). Resultado local: datos persistidos en PostgreSQL,
+en [8B.2](../docs/contenido-beta-8bis.md). Resultado local: datos persistidos en PostgreSQL,
 cinco cuentas comprobadas por HTTP, preparación repetida sin duplicados y contenido
-conservado después de reiniciar el backend. Evidencia: [estado actual](estado-actual.md).
+conservado después de reiniciar el backend. Evidencia: [estado actual](../docs/estado-actual.md).
 
 ## Herramientas y alcance
 
@@ -55,11 +55,11 @@ En la aceptación, Ana tenía 6 avisos no leídos: 4 anteriores más 2 beta.
 
 La metadata de color/especialidad está persistida. Su presentación coherente en
 Flutter, la ampliación del selector developer y el rediseño del login se completaron
-en 8-Bis; [decisiones y resultados consolidados](estado-actual.md).
+en 8-Bis; [decisiones y resultados consolidados](../docs/estado-actual.md).
 
 ## Preparación en una instalación nueva
 
-Arrancar los servicios según la [guía de ejecución](../GUIA_EJECUCION.md).
+Arrancar los servicios según la [guía de ejecución](GUIA_EJECUCION.md).
 Desde la raíz clonada, proteger el directorio antes de guardar credenciales:
 
 ```powershell
@@ -183,7 +183,7 @@ excluidos de Git y del contexto Docker y conservan las credenciales/procedencia.
   también se preservaron un cambio de contraseña y su flag.
 
 Las diferencias de estados, severidades, contexto de incidencias y timer se
-aplicaron según [correspondencia del contenido](contenido-beta-8bis.md).
+aplicaron según [correspondencia del contenido](../docs/contenido-beta-8bis.md).
 Identidad, login, pantallas e interacción 8-Bis están aceptados; fixtures temporales
-retirados y cinco cuentas/baseline preservados. [Estado y evidencia](estado-actual.md),
+retirados y cinco cuentas/baseline preservados. [Estado y evidencia](../docs/estado-actual.md),
 [ARR-FLUTTER completada](arranque-flutter.md); etapa 9 en pausa.

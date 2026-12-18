@@ -45,7 +45,7 @@ COPY . .
 # imagen, el volumen se crearía con dueño root y el proceso (corriendo como
 # "app") no podría escribir en él.
 RUN useradd --create-home --shell /usr/sbin/nologin app && \
-    mkdir -p /app/storage/documents /app/storage/uploads && \
+    mkdir -p /app/storage/documents /app/storage/uploads /app/audit /app/audit-state && \
     chown -R app:app /app
 USER app
 

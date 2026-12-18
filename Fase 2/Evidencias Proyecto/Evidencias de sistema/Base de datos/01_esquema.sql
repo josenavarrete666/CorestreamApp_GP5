@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 2sXFfO7v3phO1KZvMbR52ifIKMTTcndKHcUXCsKCsFfNjVi8Brt7Bhfvojg3YWu
+\restrict ARkHuWlflyOJKMv9t3OVo09Bn7ETyrWPewMIrHfbjyKDcpDwOQJ2Kvv6fF2crcT
 
 -- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
 -- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
@@ -204,7 +204,34 @@ CREATE TABLE public.applications (
     owner_id uuid,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
+);
+
+
+--
+-- Name: clients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.clients (
+    id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    code character varying(63) NOT NULL,
+    name character varying(255) NOT NULL,
+    status character varying(16) DEFAULT 'ACTIVE'::character varying NOT NULL,
+    auth_version integer DEFAULT 1 NOT NULL,
+    plan character varying(16) DEFAULT 'BASIC'::character varying NOT NULL,
+    retention_hold_days integer,
+    retention_hold_until timestamp with time zone,
+    mfa_required boolean DEFAULT false NOT NULL,
+    google_sso_enabled boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_clients_auth_version CHECK ((auth_version >= 1)),
+    CONSTRAINT ck_clients_code CHECK (((code)::text ~ '^[a-z0-9][a-z0-9-]{2,62}$'::text)),
+    CONSTRAINT ck_clients_name CHECK ((length(TRIM(BOTH FROM name)) > 0)),
+    CONSTRAINT ck_clients_plan CHECK (((plan)::text = ANY (ARRAY[('BASIC'::character varying)::text, ('PROFESSIONAL'::character varying)::text]))),
+    CONSTRAINT ck_clients_retention_hold CHECK ((((retention_hold_days IS NULL) = (retention_hold_until IS NULL)) AND ((retention_hold_days IS NULL) OR (retention_hold_days >= 1)))),
+    CONSTRAINT ck_clients_status CHECK (((status)::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('SUSPENDED'::character varying)::text])))
 );
 
 
@@ -224,6 +251,7 @@ CREATE TABLE public.documents (
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL,
     CONSTRAINT ck_documents_has_target CHECK (((epic_id IS NOT NULL) OR (ticket_id IS NOT NULL)))
 );
 
@@ -242,7 +270,8 @@ CREATE TABLE public.epics (
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    team_id uuid
+    team_id uuid,
+    client_id uuid NOT NULL
 );
 
 
@@ -263,7 +292,8 @@ CREATE TABLE public.incidents (
     assigned_to_id uuid,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
 );
 
 
@@ -280,7 +310,9 @@ CREATE TABLE public.invitations (
     role character varying(50) NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     used_at timestamp with time zone,
-    created_by_id uuid
+    created_by_id uuid,
+    client_id uuid NOT NULL,
+    created_by_platform_id uuid
 );
 
 
@@ -295,7 +327,8 @@ CREATE TABLE public.meeting_attendances (
     notes text,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
 );
 
 
@@ -312,7 +345,8 @@ CREATE TABLE public.meetings (
     created_by_id uuid,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
 );
 
 
@@ -330,7 +364,8 @@ CREATE TABLE public.notifications (
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    read_at timestamp with time zone
+    read_at timestamp with time zone,
+    client_id uuid NOT NULL
 );
 
 
@@ -345,7 +380,26 @@ CREATE TABLE public.password_reset_tokens (
     user_id uuid NOT NULL,
     token_hash character varying(64) NOT NULL,
     expires_at timestamp with time zone NOT NULL,
-    used_at timestamp with time zone
+    used_at timestamp with time zone,
+    client_id uuid NOT NULL
+);
+
+
+--
+-- Name: platform_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.platform_accounts (
+    id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    email character varying(255) NOT NULL,
+    full_name character varying(255) NOT NULL,
+    hashed_password character varying(255) NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    auth_version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT ck_platform_accounts_auth_version CHECK ((auth_version >= 1)),
+    CONSTRAINT ck_platform_accounts_email CHECK ((((email)::text = lower(TRIM(BOTH FROM email))) AND (length((email)::text) > 0)))
 );
 
 
@@ -374,7 +428,8 @@ CREATE TABLE public.subtasks (
     ticket_id uuid NOT NULL,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
 );
 
 
@@ -389,7 +444,8 @@ CREATE TABLE public.team_members (
     team_id uuid NOT NULL,
     user_id uuid,
     name character varying(255) NOT NULL,
-    email character varying(255)
+    email character varying(255),
+    client_id uuid NOT NULL
 );
 
 
@@ -402,7 +458,8 @@ CREATE TABLE public.teams (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     name character varying(255) NOT NULL,
-    description character varying(1000)
+    description character varying(1000),
+    client_id uuid NOT NULL
 );
 
 
@@ -419,7 +476,8 @@ CREATE TABLE public.ticket_events (
     to_user_id uuid,
     id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid NOT NULL
 );
 
 
@@ -455,7 +513,8 @@ CREATE TABLE public.tickets (
     browser character varying(100),
     operating_system character varying(100),
     severity public.support_severity_enum,
-    linked_ticket_id uuid
+    linked_ticket_id uuid,
+    client_id uuid NOT NULL
 );
 
 
@@ -474,7 +533,8 @@ CREATE TABLE public.user_devices (
     last_seen_at timestamp with time zone NOT NULL,
     deactivated_at timestamp with time zone,
     device_name character varying(120),
-    app_version character varying(20)
+    app_version character varying(20),
+    client_id uuid NOT NULL
 );
 
 
@@ -494,7 +554,12 @@ CREATE TABLE public.users (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     preferences json,
-    must_change_password boolean DEFAULT false NOT NULL
+    must_change_password boolean DEFAULT false NOT NULL,
+    client_id uuid NOT NULL,
+    mfa_secret character varying(255),
+    mfa_last_counter integer,
+    mfa_recovery_hash character varying(64),
+    google_subject character varying(255)
 );
 
 
@@ -512,6 +577,14 @@ ALTER TABLE ONLY public.alembic_version
 
 ALTER TABLE ONLY public.applications
     ADD CONSTRAINT applications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: clients clients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.clients
+    ADD CONSTRAINT clients_pkey PRIMARY KEY (id);
 
 
 --
@@ -595,6 +668,14 @@ ALTER TABLE ONLY public.password_reset_tokens
 
 
 --
+-- Name: platform_accounts platform_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.platform_accounts
+    ADD CONSTRAINT platform_accounts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: roles roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -616,14 +697,6 @@ ALTER TABLE ONLY public.subtasks
 
 ALTER TABLE ONLY public.team_members
     ADD CONSTRAINT team_members_pkey PRIMARY KEY (id);
-
-
---
--- Name: teams teams_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.teams
-    ADD CONSTRAINT teams_name_key UNIQUE (name);
 
 
 --
@@ -651,11 +724,155 @@ ALTER TABLE ONLY public.tickets
 
 
 --
--- Name: user_devices uq_user_devices_token; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: applications uq_applications_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.applications
+    ADD CONSTRAINT uq_applications_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: user_devices uq_devices_client_token; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.user_devices
-    ADD CONSTRAINT uq_user_devices_token UNIQUE (token);
+    ADD CONSTRAINT uq_devices_client_token UNIQUE (client_id, token);
+
+
+--
+-- Name: documents uq_documents_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT uq_documents_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: epics uq_epics_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.epics
+    ADD CONSTRAINT uq_epics_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: incidents uq_incidents_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incidents
+    ADD CONSTRAINT uq_incidents_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: invitations uq_invitations_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT uq_invitations_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: meeting_attendances uq_meeting_attendances_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meeting_attendances
+    ADD CONSTRAINT uq_meeting_attendances_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: meetings uq_meetings_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meetings
+    ADD CONSTRAINT uq_meetings_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: notifications uq_notifications_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT uq_notifications_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: password_reset_tokens uq_password_reset_tokens_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.password_reset_tokens
+    ADD CONSTRAINT uq_password_reset_tokens_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: subtasks uq_subtasks_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subtasks
+    ADD CONSTRAINT uq_subtasks_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: team_members uq_team_members_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_members
+    ADD CONSTRAINT uq_team_members_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: teams uq_teams_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.teams
+    ADD CONSTRAINT uq_teams_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: teams uq_teams_client_name; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.teams
+    ADD CONSTRAINT uq_teams_client_name UNIQUE (client_id, name);
+
+
+--
+-- Name: ticket_events uq_ticket_events_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT uq_ticket_events_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: tickets uq_tickets_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT uq_tickets_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: user_devices uq_user_devices_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT uq_user_devices_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: users uq_users_client_id_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT uq_users_client_id_id UNIQUE (client_id, id);
+
+
+--
+-- Name: users uq_users_google_subject; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT uq_users_google_subject UNIQUE (google_subject);
 
 
 --
@@ -672,6 +889,13 @@ ALTER TABLE ONLY public.user_devices
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ix_applications_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_applications_client_id ON public.applications USING btree (client_id);
 
 
 --
@@ -700,6 +924,27 @@ CREATE INDEX ix_applications_name ON public.applications USING btree (name);
 --
 
 CREATE INDEX ix_applications_owner_id ON public.applications USING btree (owner_id);
+
+
+--
+-- Name: ix_clients_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ix_clients_code ON public.clients USING btree (code);
+
+
+--
+-- Name: ix_clients_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_clients_created_at ON public.clients USING btree (created_at);
+
+
+--
+-- Name: ix_documents_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_documents_client_id ON public.documents USING btree (client_id);
 
 
 --
@@ -735,6 +980,13 @@ CREATE INDEX ix_documents_uploaded_by_id ON public.documents USING btree (upload
 --
 
 CREATE INDEX ix_epics_application_id ON public.epics USING btree (application_id);
+
+
+--
+-- Name: ix_epics_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_epics_client_id ON public.epics USING btree (client_id);
 
 
 --
@@ -780,6 +1032,13 @@ CREATE INDEX ix_incidents_assigned_to_id ON public.incidents USING btree (assign
 
 
 --
+-- Name: ix_incidents_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_incidents_client_id ON public.incidents USING btree (client_id);
+
+
+--
 -- Name: ix_incidents_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -808,6 +1067,13 @@ CREATE INDEX ix_incidents_status ON public.incidents USING btree (status);
 
 
 --
+-- Name: ix_invitations_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_invitations_client_id ON public.invitations USING btree (client_id);
+
+
+--
 -- Name: ix_invitations_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -819,6 +1085,13 @@ CREATE INDEX ix_invitations_email ON public.invitations USING btree (email);
 --
 
 CREATE INDEX ix_invitations_token_hash ON public.invitations USING btree (token_hash);
+
+
+--
+-- Name: ix_meeting_attendances_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_meeting_attendances_client_id ON public.meeting_attendances USING btree (client_id);
 
 
 --
@@ -850,6 +1123,13 @@ CREATE INDEX ix_meetings_application_id ON public.meetings USING btree (applicat
 
 
 --
+-- Name: ix_meetings_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_meetings_client_id ON public.meetings USING btree (client_id);
+
+
+--
 -- Name: ix_meetings_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -868,6 +1148,13 @@ CREATE INDEX ix_meetings_created_by_id ON public.meetings USING btree (created_b
 --
 
 CREATE INDEX ix_meetings_meeting_type ON public.meetings USING btree (meeting_type);
+
+
+--
+-- Name: ix_notifications_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_notifications_client_id ON public.notifications USING btree (client_id);
 
 
 --
@@ -899,6 +1186,13 @@ CREATE INDEX ix_notifications_user_id ON public.notifications USING btree (user_
 
 
 --
+-- Name: ix_password_reset_tokens_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_password_reset_tokens_client_id ON public.password_reset_tokens USING btree (client_id);
+
+
+--
 -- Name: ix_password_reset_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -913,6 +1207,20 @@ CREATE INDEX ix_password_reset_tokens_user_id ON public.password_reset_tokens US
 
 
 --
+-- Name: ix_platform_accounts_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_platform_accounts_created_at ON public.platform_accounts USING btree (created_at);
+
+
+--
+-- Name: ix_platform_accounts_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ix_platform_accounts_email ON public.platform_accounts USING btree (email);
+
+
+--
 -- Name: ix_roles_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -924,6 +1232,13 @@ CREATE INDEX ix_roles_created_at ON public.roles USING btree (created_at);
 --
 
 CREATE UNIQUE INDEX ix_roles_name ON public.roles USING btree (name);
+
+
+--
+-- Name: ix_subtasks_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_subtasks_client_id ON public.subtasks USING btree (client_id);
 
 
 --
@@ -948,6 +1263,13 @@ CREATE INDEX ix_subtasks_ticket_id ON public.subtasks USING btree (ticket_id);
 
 
 --
+-- Name: ix_team_members_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_team_members_client_id ON public.team_members USING btree (client_id);
+
+
+--
 -- Name: ix_team_members_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -969,6 +1291,13 @@ CREATE INDEX ix_team_members_user_id ON public.team_members USING btree (user_id
 
 
 --
+-- Name: ix_teams_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_teams_client_id ON public.teams USING btree (client_id);
+
+
+--
 -- Name: ix_teams_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -980,6 +1309,13 @@ CREATE INDEX ix_teams_created_at ON public.teams USING btree (created_at);
 --
 
 CREATE INDEX ix_teams_name ON public.teams USING btree (name);
+
+
+--
+-- Name: ix_ticket_events_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_ticket_events_client_id ON public.ticket_events USING btree (client_id);
 
 
 --
@@ -1015,6 +1351,13 @@ CREATE INDEX ix_ticket_events_user_id ON public.ticket_events USING btree (user_
 --
 
 CREATE INDEX ix_tickets_assignee_id ON public.tickets USING btree (assignee_id);
+
+
+--
+-- Name: ix_tickets_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_tickets_client_id ON public.tickets USING btree (client_id);
 
 
 --
@@ -1067,6 +1410,13 @@ CREATE INDEX ix_tickets_ticket_type ON public.tickets USING btree (ticket_type);
 
 
 --
+-- Name: ix_user_devices_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_devices_client_id ON public.user_devices USING btree (client_id);
+
+
+--
 -- Name: ix_user_devices_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1085,6 +1435,13 @@ CREATE INDEX ix_user_devices_is_active ON public.user_devices USING btree (is_ac
 --
 
 CREATE INDEX ix_user_devices_user_id ON public.user_devices USING btree (user_id);
+
+
+--
+-- Name: ix_users_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_client_id ON public.users USING btree (client_id);
 
 
 --
@@ -1113,6 +1470,13 @@ CREATE INDEX ix_users_is_active ON public.users USING btree (is_active);
 --
 
 CREATE INDEX ix_users_role_id ON public.users USING btree (role_id);
+
+
+--
+-- Name: uq_devices_active_token; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_devices_active_token ON public.user_devices USING btree (token) WHERE (is_active IS TRUE);
 
 
 --
@@ -1156,11 +1520,379 @@ ALTER TABLE ONLY public.epics
 
 
 --
+-- Name: applications fk_applications_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.applications
+    ADD CONSTRAINT fk_applications_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: applications fk_applications_owner_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.applications
+    ADD CONSTRAINT fk_applications_owner_id_client FOREIGN KEY (client_id, owner_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: documents fk_documents_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT fk_documents_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: documents fk_documents_epic_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT fk_documents_epic_id_client FOREIGN KEY (client_id, epic_id) REFERENCES public.epics(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: documents fk_documents_ticket_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT fk_documents_ticket_id_client FOREIGN KEY (client_id, ticket_id) REFERENCES public.tickets(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: documents fk_documents_uploaded_by_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT fk_documents_uploaded_by_id_client FOREIGN KEY (client_id, uploaded_by_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: epics fk_epics_application_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.epics
+    ADD CONSTRAINT fk_epics_application_id_client FOREIGN KEY (client_id, application_id) REFERENCES public.applications(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: epics fk_epics_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.epics
+    ADD CONSTRAINT fk_epics_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: epics fk_epics_team_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.epics
+    ADD CONSTRAINT fk_epics_team_id_client FOREIGN KEY (client_id, team_id) REFERENCES public.teams(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: epics fk_epics_team_id_teams; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.epics
     ADD CONSTRAINT fk_epics_team_id_teams FOREIGN KEY (team_id) REFERENCES public.teams(id) ON DELETE SET NULL;
+
+
+--
+-- Name: incidents fk_incidents_application_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incidents
+    ADD CONSTRAINT fk_incidents_application_id_client FOREIGN KEY (client_id, application_id) REFERENCES public.applications(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: incidents fk_incidents_assigned_to_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incidents
+    ADD CONSTRAINT fk_incidents_assigned_to_id_client FOREIGN KEY (client_id, assigned_to_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: incidents fk_incidents_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incidents
+    ADD CONSTRAINT fk_incidents_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: incidents fk_incidents_created_by_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incidents
+    ADD CONSTRAINT fk_incidents_created_by_id_client FOREIGN KEY (client_id, created_by_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: invitations fk_invitations_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT fk_invitations_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: invitations fk_invitations_created_by_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT fk_invitations_created_by_id_client FOREIGN KEY (client_id, created_by_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: invitations fk_invitations_platform_creator; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT fk_invitations_platform_creator FOREIGN KEY (created_by_platform_id) REFERENCES public.platform_accounts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: meeting_attendances fk_meeting_attendances_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meeting_attendances
+    ADD CONSTRAINT fk_meeting_attendances_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: meeting_attendances fk_meeting_attendances_meeting_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meeting_attendances
+    ADD CONSTRAINT fk_meeting_attendances_meeting_id_client FOREIGN KEY (client_id, meeting_id) REFERENCES public.meetings(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: meeting_attendances fk_meeting_attendances_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meeting_attendances
+    ADD CONSTRAINT fk_meeting_attendances_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: meetings fk_meetings_application_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meetings
+    ADD CONSTRAINT fk_meetings_application_id_client FOREIGN KEY (client_id, application_id) REFERENCES public.applications(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: meetings fk_meetings_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meetings
+    ADD CONSTRAINT fk_meetings_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: meetings fk_meetings_created_by_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meetings
+    ADD CONSTRAINT fk_meetings_created_by_id_client FOREIGN KEY (client_id, created_by_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: notifications fk_notifications_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT fk_notifications_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: notifications fk_notifications_ticket_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT fk_notifications_ticket_id_client FOREIGN KEY (client_id, ticket_id) REFERENCES public.tickets(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: notifications fk_notifications_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT fk_notifications_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: password_reset_tokens fk_password_reset_tokens_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.password_reset_tokens
+    ADD CONSTRAINT fk_password_reset_tokens_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: password_reset_tokens fk_password_reset_tokens_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.password_reset_tokens
+    ADD CONSTRAINT fk_password_reset_tokens_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: subtasks fk_subtasks_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subtasks
+    ADD CONSTRAINT fk_subtasks_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: subtasks fk_subtasks_ticket_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.subtasks
+    ADD CONSTRAINT fk_subtasks_ticket_id_client FOREIGN KEY (client_id, ticket_id) REFERENCES public.tickets(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: team_members fk_team_members_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_members
+    ADD CONSTRAINT fk_team_members_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: team_members fk_team_members_team_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_members
+    ADD CONSTRAINT fk_team_members_team_id_client FOREIGN KEY (client_id, team_id) REFERENCES public.teams(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: team_members fk_team_members_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_members
+    ADD CONSTRAINT fk_team_members_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: teams fk_teams_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.teams
+    ADD CONSTRAINT fk_teams_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ticket_events fk_ticket_events_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT fk_ticket_events_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ticket_events fk_ticket_events_from_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT fk_ticket_events_from_user_id_client FOREIGN KEY (client_id, from_user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: ticket_events fk_ticket_events_ticket_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT fk_ticket_events_ticket_id_client FOREIGN KEY (client_id, ticket_id) REFERENCES public.tickets(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: ticket_events fk_ticket_events_to_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT fk_ticket_events_to_user_id_client FOREIGN KEY (client_id, to_user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: ticket_events fk_ticket_events_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ticket_events
+    ADD CONSTRAINT fk_ticket_events_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: tickets fk_tickets_assignee_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_tickets_assignee_id_client FOREIGN KEY (client_id, assignee_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: tickets fk_tickets_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_tickets_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: tickets fk_tickets_created_by_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_tickets_created_by_id_client FOREIGN KEY (client_id, created_by_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: tickets fk_tickets_epic_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_tickets_epic_id_client FOREIGN KEY (client_id, epic_id) REFERENCES public.epics(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: tickets fk_tickets_linked_ticket_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tickets
+    ADD CONSTRAINT fk_tickets_linked_ticket_id_client FOREIGN KEY (client_id, linked_ticket_id) REFERENCES public.tickets(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: user_devices fk_user_devices_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT fk_user_devices_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: user_devices fk_user_devices_user_id_client; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT fk_user_devices_user_id_client FOREIGN KEY (client_id, user_id) REFERENCES public.users(client_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: users fk_users_client_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT fk_users_client_id FOREIGN KEY (client_id) REFERENCES public.clients(id) ON DELETE RESTRICT;
 
 
 --
@@ -1359,5 +2091,5 @@ ALTER TABLE ONLY public.users
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 2sXFfO7v3phO1KZvMbR52ifIKMTTcndKHcUXCsKCsFfNjVi8Brt7Bhfvojg3YWu
+\unrestrict ARkHuWlflyOJKMv9t3OVo09Bn7ETyrWPewMIrHfbjyKDcpDwOQJ2Kvv6fF2crcT
 

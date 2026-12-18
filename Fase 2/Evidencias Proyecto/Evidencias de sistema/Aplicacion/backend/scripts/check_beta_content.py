@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.database import dispose_engine, get_session_maker
 from app.models import Base, User
+from app.scripts.tool_target import require_legacy_database
 from scripts import beta_content as content
 
 
@@ -155,6 +156,7 @@ async def live_api(data: dict, seed: dict, api_url: str) -> dict:
 
 async def run(args) -> dict:
     content.guard()
+    await require_legacy_database("check_beta_content")
     baseline_path = content.local_path(args.baseline_file)
     if args.action == "baseline":
         require(not await asyncio.to_thread(baseline_path.exists), "Baseline already exists")

@@ -19,8 +19,14 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.database import dispose_engine, get_session_maker
+from app.database import dispose_engine
 from app.models import User
+from app.scripts.tool_target import (
+    ToolTargetError,
+    add_client_argument,
+    resolve_target,
+    tool_session,
+)
 from app.services.auth_service import AuthService
 from scripts.beta_content import ContentError, guard, local_path, read_json, save_atomic
 
@@ -70,11 +76,12 @@ def sync_manifest(path: Path, credentials: dict[str, str]) -> int:
     return changed
 
 
-async def apply(credentials_file: Path, manifests: list[Path]) -> dict:
+async def apply(credentials_file: Path, manifests: list[Path], client_code: str | None = None) -> dict:
     guard()
     credentials = read_credentials(credentials_file)
     updated, missing = [], []
-    async with get_session_maker()() as db:
+    client = await resolve_target(client_code)
+    async with tool_session(client, "dev_accounts") as db:
         for email, password in credentials.items():
             user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
             if user is None:
@@ -95,12 +102,13 @@ async def main() -> int:
     parser.add_argument("--credentials-file", required=True, type=Path)
     parser.add_argument("--manifest", action="append", type=Path, default=[],
                         help="Local manifest to keep in sync (admin.json, beta-content.json)")
+    add_client_argument(parser)
     args = parser.parse_args()
     try:
-        result = await apply(args.credentials_file, args.manifest)
+        result = await apply(args.credentials_file, args.manifest, args.client_code)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if not result["accounts_missing"] else 2
-    except ContentError as exc:
+    except (ContentError, ToolTargetError) as exc:
         print(f"Accounts operation stopped: {exc}")
         return 1
     except Exception as exc:
