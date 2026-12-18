@@ -1,34 +1,33 @@
 CoreStream App — Pendientes de seguridad
-Actualizado el 23-11-2026
+Actualizado el 18-12-2026
 
 NEW-08 — Google y verificación en dos pasos
-[ ] Validar Google y el código de segundo factor en un teléfono Android.
-    Registrar en Firebase la huella SHA-1 de la firma usada por el equipo,
-    instalar la configuración local de Android y seguir docs/autenticacion-new08.md.
-    Comprobar el acceso, el rol y la empresa con una cuenta de pruebas.
+[x] Validar Google y el código de segundo factor en un teléfono Android.
+    Validado el 02-12-2026 en un Samsung S20 con una cuenta invitada: huella
+    SHA-1 registrada en Firebase, Google vinculado al crear la cuenta, 2FA
+    activado con código QR e ingreso con Google más el código de un solo uso.
+    Cada equipo que compile la app debe registrar en Firebase la huella SHA-1
+    de su propia firma. Ver docs/autenticacion-new08.md.
 [ ] Integrar el mismo flujo en el cliente Vue de la rama master si se entrega
     NEW-08 también en la aplicación web original. Flutter Web ya se verificó.
 [ ] Definir con el equipo la recuperación cuando se pierde el autenticador y
     ya no se tiene el código de un solo uso. El flujo actual requiere soporte.
 
 NEW-10 — Desbloqueo biométrico
-[ ] Validar en Android con SDK, configuración local de Firebase y un dispositivo
-    con huella o reconocimiento facial compatible. Probar con cuentas de ensayo.
-    1. Entrar con contraseña y segundo factor cuando corresponda.
-    2. Elegir Guardar sesión y usar biometría al final del ingreso y confirmar
-       con el dispositivo. Repetir con Ahora no y comprobar que abre Inicio.
-    3. Cerrar el proceso de Android y abrir CoreStream. Deben aparecer
-       Entrar con biometría e Ingresar con contraseña. Verificar con huella
-       o rostro que abre la misma cuenta. Repetir para comprobar la renovación.
-    4. Cambiar de app o bloquear la pantalla con un ticket abierto. Al regresar
+[x] Validar el flujo principal en un teléfono Android con huella registrada.
+    Validado el 02-12-2026 en un Samsung S20: guardar la sesión al final del
+    ingreso y volver a entrar con la huella.
+[ ] Completar los casos alternativos en el dispositivo, con cuentas de ensayo.
+    1. Elegir Ahora no al final del ingreso y comprobar que abre Inicio.
+    2. Repetir la entrada con biometría para comprobar la renovación.
+    3. Cambiar de app o bloquear la pantalla con un ticket abierto. Al regresar
        debe mostrarse el bloqueo. Tras verificar, debe abrir Inicio.
-    5. Cancelar el diálogo o probar sin biometría registrada. La contraseña
+    4. Cancelar el diálogo o probar sin biometría registrada. La contraseña
        seguirá disponible y el servidor debe aplicar la política de 2FA.
-    6. Probar con sesión revocada y sin conexión. Tras Cerrar sesión, volver a
+    5. Probar con sesión revocada y sin conexión. Tras Cerrar sesión, volver a
        abrir y comprobar que ya no aparece el acceso guardado.
-    7. Probar el retorno por notificación y cambiar de cuenta en el mismo
+    6. Probar el retorno por notificación y cambiar de cuenta en el mismo
        dispositivo. La reapertura usa la última sesión guardada.
 
 La sesión se guarda cifrada en Android cuando el usuario acepta. La app
-comprueba su validez con el servidor al volver a abrirla. Este equipo tiene
-Flutter disponible, con SDK de Android y dispositivo de prueba pendientes.
+comprueba su validez con el servidor al volver a abrirla.
